@@ -303,6 +303,30 @@ struct StreamingTranscriptionServiceTests {
     }
 
     @Test
+    func finalizationReplacesAnIncompleteLivePartialWithTheTrailingWord() async throws {
+        let provider = FakeStreamingProvider(
+            committedSegments: [],
+            finalizationMode: .providerSignal,
+            finalizationSignalDelayNanoseconds: 150_000_000
+        )
+        let updates = TranscriptUpdateRecorder()
+        let service = StreamingTranscriptionService(
+            onPartialTranscript: { updates.record($0) },
+            providerFactory: { _ in provider }
+        )
+
+        try await service.startStreaming(model: model)
+        provider.emitPartialSnapshot("The brown fox is coming along the")
+        try await waitUntil { updates.last == "The brown fox is coming along the" }
+
+        let finalization = Task { try await service.stopAndGetFinalText() }
+        try await waitUntil { await provider.commitCount == 1 }
+        provider.emitCommittedSnapshot("The brown fox is coming along the park")
+
+        #expect(try await finalization.value == "The brown fox is coming along the park")
+    }
+
+    @Test
     func sendFailureIsObservableAndDoesNotPoisonTheNextSession() async throws {
         let failed = FakeStreamingProvider(
             committedSegments: [],

@@ -1,9 +1,6 @@
 import Foundation
 
 enum AppDefaults {
-    static let pasteLiveTranscriptImmediatelyKey = "PasteLiveTranscriptImmediately"
-    static let pasteLiveTranscriptImmediatelyDefault = true
-
     static func registerDefaults() {
         clearRemovedFeatureValues(in: .standard)
 
@@ -28,7 +25,6 @@ enum AppDefaults {
             "ConvertLiteralDictationTokens": true,
             "SelectedLanguage": "en",
             "AppendTrailingSpace": true,
-            pasteLiveTranscriptImmediatelyKey: pasteLiveTranscriptImmediatelyDefault,
             "RecorderType": "mini",
 
             // Cleanup
@@ -63,6 +59,7 @@ enum AppDefaults {
             "CustomVocabularyItems",
             "isMiddleClickToggleEnabled",
             "middleClickActivationDelay",
+            "PasteLiveTranscriptImmediately",
             "RecorderType"
         ]
 

@@ -15,14 +15,16 @@ final class APIKeyManager: @unchecked Sendable {
     private static let providerToKeychainKey: [String: String] = [
         "huggingface": "huggingFaceAccessToken",
         "openai": "openAIAPIKey",
-        "xai": "xAIAPIKey"
+        "xai": "xAIAPIKey",
+        "cartesia": "cartesiaAPIKey"
     ]
 
     /// Legacy UserDefaults to Keychain key mapping for migration.
     private static let userDefaultsToKeychainMapping: [String: String] = [
         "OpenAIAPIKey": "openAIAPIKey",
         "XAIAPIKey": "xAIAPIKey",
-        "xAIAPIKey": "xAIAPIKey"
+        "xAIAPIKey": "xAIAPIKey",
+        "CartesiaAPIKey": "cartesiaAPIKey"
     ]
 
     private init() {
@@ -195,6 +197,8 @@ final class APIKeyManager: @unchecked Sendable {
             return "OpenAIAPIKey"
         case "xai":
             return "xAIAPIKey"
+        case "cartesia":
+            return "CartesiaAPIKey"
         default:
             return "\(provider)APIKey"
         }

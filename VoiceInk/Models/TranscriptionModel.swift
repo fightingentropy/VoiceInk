@@ -7,6 +7,7 @@ enum ModelProvider: String, Codable, Hashable, CaseIterable, Sendable {
     case cohereTranscribe = "Cohere Transcribe"
     case openAI = "OpenAI"
     case xAI = "xAI"
+    case cartesia = "Cartesia"
     case custom = "Custom"
     case nativeApple = "Native Apple"
     // Future providers can be added here
@@ -19,6 +20,8 @@ extension ModelProvider {
             return "OpenAI"
         case .xAI:
             return "xAI"
+        case .cartesia:
+            return "Cartesia"
         default:
             return rawValue
         }
@@ -69,7 +72,7 @@ extension TranscriptionModel {
             return .streamingPCM
         case .cohereTranscribe:
             return .recorderPCM
-        case .openAI, .xAI, .custom:
+        case .openAI, .xAI, .cartesia, .custom:
             return nil
         }
     }

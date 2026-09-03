@@ -4,7 +4,7 @@ import os
 
 @MainActor
 class TranscriptionModelManager: ObservableObject {
-    private static let preferredDefaultModelNames = ["gpt-live-transcribe", "xai-stt"]
+    private static let preferredDefaultModelNames = ["gpt-live-transcribe", "xai-stt", "ink-2"]
 
     @Published var currentTranscriptionModel: (any TranscriptionModel)?
     @Published var allAvailableModels: [any TranscriptionModel]
@@ -70,7 +70,7 @@ class TranscriptionModelManager: ObservableObject {
                 return true
             case .cohereTranscribe:
                 return CohereNativeModelManager.shared.isModelDownloaded()
-            case .openAI, .xAI:
+            case .openAI, .xAI, .cartesia:
                 return hasAPIKey(model.provider.apiKeyProviderName)
             case .custom:
                 return true

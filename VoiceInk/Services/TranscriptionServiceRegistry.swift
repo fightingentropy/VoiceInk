@@ -86,6 +86,8 @@ class TranscriptionServiceRegistry {
             return model.name == "xai-stt"
         case .openAI:
             return model.name == "gpt-live-transcribe"
+        case .cartesia:
+            return model.name == CartesiaStreamingProvider.modelName
         default:
             return false
         }

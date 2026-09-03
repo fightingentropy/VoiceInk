@@ -179,6 +179,16 @@ import Foundation
            isMultilingual: true,
            supportedLanguages: getLanguageDictionary(isMultilingual: true, provider: .xAI)
        ),
+       CloudModel(
+           name: CartesiaStreamingProvider.modelName,
+           displayName: "Ink 2 (Cartesia)",
+           description: "Cartesia's low-latency English speech-to-text model, streamed live with batch fallback.",
+           provider: .cartesia,
+           speed: 1.0,
+           accuracy: 0.99,
+           isMultilingual: false,
+           supportedLanguages: getLanguageDictionary(isMultilingual: false, provider: .cartesia)
+       ),
      ]
  
      static let allLanguages = [

@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 class MiniRecorderPanel: NSPanel {
-    static let initialContentSize = CGSize(width: 64, height: 36)
+    static let initialContentSize = MiniRecorderWaveformLayout.panelSize
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }

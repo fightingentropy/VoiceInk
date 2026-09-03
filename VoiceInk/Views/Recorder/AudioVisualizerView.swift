@@ -1,5 +1,49 @@
 import SwiftUI
 
+enum AudioVisualizerDynamics {
+    static func liveAmplitude(
+        audioMeter: AudioMeter,
+        index: Int,
+        barCount: Int,
+        time: TimeInterval
+    ) -> Double {
+        let average = noiseFloored(audioMeter.averagePower)
+        let peak = noiseFloored(audioMeter.peakPower)
+        let level = pow((average * 0.68) + (peak * 0.32), 0.72)
+        let transient = max(0, peak - average)
+        let position = normalizedPosition(for: index, barCount: barCount)
+
+        let envelope = 0.56 + (1 - abs(position)) * 0.44
+        let motion = 0.80
+            + 0.14 * sin(time * 13 + Double(index) * 1.29)
+            + 0.06 * sin(time * 7.5 - Double(index) * 0.74)
+        let transientAccent = transient
+            * (0.18 + 0.10 * cos(time * 16 - Double(index) * 1.1))
+
+        return clamped(level * envelope * max(0.48, motion) + transientAccent)
+    }
+
+    static func processingAmplitude(index: Int, barCount: Int, time: TimeInterval) -> Double {
+        let position = normalizedPosition(for: index, barCount: barCount)
+        let travellingWave = (sin(time * 6.2 - position * 5.8) + 1) / 2
+        let centreEnvelope = 0.62 + (1 - abs(position)) * 0.38
+        return 0.08 + travellingWave * centreEnvelope * 0.32
+    }
+
+    static func normalizedPosition(for index: Int, barCount: Int) -> Double {
+        guard barCount > 1 else { return 0 }
+        return (Double(index) / Double(barCount - 1)) * 2 - 1
+    }
+
+    private static func noiseFloored(_ value: Double) -> Double {
+        clamped((value - 0.08) / 0.92)
+    }
+
+    private static func clamped(_ value: Double) -> Double {
+        min(max(value, 0), 1)
+    }
+}
+
 /// A compact voice waveform driven by the microphone meter while recording.
 /// During final transcription it settles into a subtle travelling pulse, so the
 /// same visual communicates both states without labels or transcript text.
@@ -41,7 +85,7 @@ struct AudioVisualizer: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
             HStack(spacing: barSpacing) {
                 ForEach(0..<barCount, id: \.self) { index in
                     Capsule(style: .continuous)
@@ -54,7 +98,7 @@ struct AudioVisualizer: View {
             }
             .frame(maxHeight: maxHeight)
         }
-        .animation(.snappy(duration: 0.12), value: audioMeter)
+        .animation(.snappy(duration: 0.085), value: audioMeter)
     }
 
     private func barHeight(for index: Int, at date: Date) -> CGFloat {
@@ -64,48 +108,44 @@ struct AudioVisualizer: View {
 
         guard isActive else { return minHeight }
 
-        let average = clamped(audioMeter.averagePower)
-        let peak = clamped(audioMeter.peakPower)
-        let boostedLevel = pow((average * 0.72) + (peak * 0.28), 0.62)
-        let position = normalizedPosition(for: index)
-
-        // A soft centre envelope makes the meter read as one coherent waveform.
-        let envelope = 0.58 + (1 - abs(position)) * 0.42
         let time = date.timeIntervalSinceReferenceDate
-        let detail = 0.72
-            + 0.18 * sin(time * 12 + Double(index) * 1.37)
-            + 0.10 * sin(time * 7 - Double(index) * 0.81)
-        let amplitude = boostedLevel * envelope * max(0.42, detail)
+        let amplitude = AudioVisualizerDynamics.liveAmplitude(
+            audioMeter: audioMeter,
+            index: index,
+            barCount: barCount,
+            time: time
+        )
 
         return minHeight + CGFloat(amplitude) * (maxHeight - minHeight)
     }
 
     private func processingHeight(for index: Int, at date: Date) -> CGFloat {
-        let time = date.timeIntervalSinceReferenceDate
-        let position = normalizedPosition(for: index)
-        let travellingWave = (sin(time * 5.5 - position * 5.2) + 1) / 2
-        let centreEnvelope = 0.65 + (1 - abs(position)) * 0.35
-        let amplitude = 0.12 + travellingWave * centreEnvelope * 0.26
+        let amplitude = AudioVisualizerDynamics.processingAmplitude(
+            index: index,
+            barCount: barCount,
+            time: date.timeIntervalSinceReferenceDate
+        )
 
         return minHeight + CGFloat(amplitude) * (maxHeight - minHeight)
     }
 
     private func barOpacity(for index: Int, at date: Date) -> Double {
-        guard isProcessing else {
-            return isActive ? opacity : opacity * 0.45
+        if isProcessing {
+            let amplitude = AudioVisualizerDynamics.processingAmplitude(
+                index: index,
+                barCount: barCount,
+                time: date.timeIntervalSinceReferenceDate
+            )
+            return opacity * (0.46 + amplitude)
         }
 
-        let position = normalizedPosition(for: index)
-        let pulse = (sin(date.timeIntervalSinceReferenceDate * 5.5 - position * 5.2) + 1) / 2
-        return opacity * (0.50 + pulse * 0.42)
-    }
-
-    private func normalizedPosition(for index: Int) -> Double {
-        guard barCount > 1 else { return 0 }
-        return (Double(index) / Double(barCount - 1)) * 2 - 1
-    }
-
-    private func clamped(_ value: Double) -> Double {
-        min(max(value, 0), 1)
+        guard isActive else { return opacity * 0.42 }
+        let amplitude = AudioVisualizerDynamics.liveAmplitude(
+            audioMeter: audioMeter,
+            index: index,
+            barCount: barCount,
+            time: date.timeIntervalSinceReferenceDate
+        )
+        return opacity * (0.58 + amplitude * 0.42)
     }
 }

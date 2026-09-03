@@ -328,6 +328,8 @@ final class StreamingTranscriptionService: NSObject {
             return XAIStreamingProvider()
         case .openAI:
             return OpenAIStreamingProvider()
+        case .cartesia:
+            return CartesiaStreamingProvider()
         default:
             throw StreamingTranscriptionError.unsupportedProvider(String(describing: model.provider))
         }

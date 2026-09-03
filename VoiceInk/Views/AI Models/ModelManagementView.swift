@@ -196,7 +196,8 @@ struct ModelManagementView: View {
             "cohere-transcribe-03-2026-local",
             "voxtral-mini-realtime-local",
             "gpt-live-transcribe",
-            "xai-stt"
+            "xai-stt",
+            "ink-2"
         ]
         let currentModelName = transcriptionModelManager.currentTranscriptionModel?.name
         

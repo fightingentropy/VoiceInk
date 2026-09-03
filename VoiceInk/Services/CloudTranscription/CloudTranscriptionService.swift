@@ -36,6 +36,7 @@ final class CloudTranscriptionService: TranscriptionService, @unchecked Sendable
     private lazy var openAICompatibleService = OpenAICompatibleTranscriptionService()
     private lazy var openAITranscriptionService = OpenAITranscriptionService()
     private lazy var xAITranscriptionService = XAITranscriptionService()
+    private lazy var cartesiaTranscriptionService = CartesiaTranscriptionService()
 
     init() {}
 
@@ -62,6 +63,15 @@ final class CloudTranscriptionService: TranscriptionService, @unchecked Sendable
                     fileName: fileName,
                     apiKey: apiKey,
                     prompt: transcriptionPrompt()
+                )
+
+            case .cartesia:
+                let apiKey = try requireAPIKey(forProvider: model.provider.apiKeyProviderName)
+                return try await cartesiaTranscriptionService.transcribe(
+                    audioData: audioData,
+                    fileName: fileName,
+                    apiKey: apiKey,
+                    language: language
                 )
 
             case .custom:

@@ -137,7 +137,7 @@ enum SystemResourceGuard {
             return .moderate
         case .localVoxtral, .cohereTranscribe:
             return .heavy
-        case .openAI, .xAI, .custom:
+        case .openAI, .xAI, .cartesia, .custom:
             // Network-bound: negligible local thermal impact.
             return .light
         }

@@ -56,6 +56,23 @@ struct TranscriptionModelManagerTests {
     }
 
     @Test
+    func fallsBackToCartesiaWhenItIsTheOnlyConfiguredCloudProvider() {
+        let (defaults, suiteName) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let manager = TranscriptionModelManager(
+            whisperModelManager: WhisperModelManager(),
+            userDefaults: defaults,
+            hasAPIKey: { $0.lowercased() == "cartesia" }
+        )
+
+        manager.refreshAllAvailableModels()
+        manager.loadCurrentTranscriptionModel()
+
+        #expect(manager.currentTranscriptionModel?.name == "ink-2")
+    }
+
+    @Test
     func refreshReplacesADeletedCurrentModelWithAUsableFallback() {
         let (defaults, suiteName) = makeIsolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suiteName) }

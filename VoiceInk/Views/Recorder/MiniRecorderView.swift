@@ -1,8 +1,8 @@
 import SwiftUI
 
 struct MiniRecorderWaveformLayout {
-    static let pillSize = CGSize(width: 104, height: 34)
-    static let windowPadding: CGFloat = 16
+    static let pillSize = CGSize(width: 84, height: 28)
+    static let windowPadding: CGFloat = 12
 
     static var panelSize: CGSize {
         CGSize(
@@ -33,26 +33,35 @@ struct MiniRecorderView<S: RecorderStateProvider & ObservableObject>: View {
             color: .white,
             isActive: isRecording,
             isProcessing: isProcessing,
-            barCount: 19,
-            barWidth: 2.25,
-            barSpacing: 2.25,
-            minHeight: 2.5,
-            maxHeight: 20,
-            opacity: 0.92
+            barCount: 15,
+            barWidth: 1.75,
+            barSpacing: 2,
+            minHeight: 2,
+            maxHeight: 16,
+            opacity: 0.88
         )
-        .frame(width: MiniRecorderWaveformLayout.pillSize.width - 24, height: 22)
+        .frame(width: 58, height: 18)
         .frame(
             width: MiniRecorderWaveformLayout.pillSize.width,
             height: MiniRecorderWaveformLayout.pillSize.height
         )
         .background {
             shape
-                .fill(.regularMaterial)
-                .overlay(shape.fill(Color.black.opacity(0.20)))
+                .fill(.ultraThinMaterial)
+                .overlay(shape.fill(Color.black.opacity(0.42)))
         }
         .clipShape(shape)
-        .overlay(shape.stroke(.white.opacity(0.13), lineWidth: 0.75))
-        .shadow(color: .black.opacity(0.24), radius: 11, y: 4)
+        .overlay {
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [.white.opacity(0.18), .white.opacity(0.055)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                lineWidth: 0.65
+            )
+        }
+        .shadow(color: .black.opacity(0.26), radius: 7, y: 3)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(isRecording ? "Listening" : "Transcribing")
         .accessibilityAddTraits(.updatesFrequently)

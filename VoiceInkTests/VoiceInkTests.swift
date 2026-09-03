@@ -11,10 +11,6 @@ import Testing
 
 struct VoiceInkTests {
 
-    @Test func immediateLiveTranscriptPasteIsEnabledByDefault() {
-        #expect(AppDefaults.pasteLiveTranscriptImmediatelyDefault)
-    }
-
     @Test func removedMiddleClickPreferencesAreCleared() {
         let suiteName = "VoiceInkTests.middleClickMigration.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -40,44 +36,33 @@ struct VoiceInkTests {
     }
 
     @Test func miniRecorderWaveformUsesAFixedCompactPill() {
-        #expect(MiniRecorderWaveformLayout.pillSize == CGSize(width: 104, height: 34))
-        #expect(MiniRecorderWaveformLayout.panelSize == CGSize(width: 120, height: 50))
+        #expect(MiniRecorderWaveformLayout.pillSize == CGSize(width: 84, height: 28))
+        #expect(MiniRecorderWaveformLayout.panelSize == CGSize(width: 96, height: 40))
+        #expect(MiniRecorderPanel.initialContentSize == MiniRecorderWaveformLayout.panelSize)
+    }
+
+    @Test func miniRecorderWaveformRespondsToLiveInputEnergy() {
+        let quietAmplitude = AudioVisualizerDynamics.liveAmplitude(
+            audioMeter: AudioMeter(averagePower: 0.05, peakPower: 0.08),
+            index: 7,
+            barCount: 15,
+            time: 10
+        )
+        let speakingAmplitude = AudioVisualizerDynamics.liveAmplitude(
+            audioMeter: AudioMeter(averagePower: 0.65, peakPower: 0.85),
+            index: 7,
+            barCount: 15,
+            time: 10
+        )
+
+        #expect(quietAmplitude == 0)
+        #expect(speakingAmplitude > quietAmplitude)
+        #expect(speakingAmplitude <= 1)
     }
 
     @Test func dismissIntentRoutesThroughRecorderCancellation() {
         #expect(DismissMiniRecorderIntent.cancellationNotification == .cancelMiniRecorder)
         #expect(DismissMiniRecorderIntent.cancellationNotification != .dismissMiniRecorder)
-    }
-
-    @Test func immediateLiveTranscriptRequiresTheOptionAStreamingSessionAndVisibleText() {
-        #expect(
-            LiveTranscriptReleasePolicy.immediateText(
-                from: "  exact live words  ",
-                isEnabled: true,
-                hasStreamingSession: true
-            ) == "exact live words"
-        )
-        #expect(
-            LiveTranscriptReleasePolicy.immediateText(
-                from: "exact live words",
-                isEnabled: false,
-                hasStreamingSession: true
-            ) == nil
-        )
-        #expect(
-            LiveTranscriptReleasePolicy.immediateText(
-                from: "exact live words",
-                isEnabled: true,
-                hasStreamingSession: false
-            ) == nil
-        )
-        #expect(
-            LiveTranscriptReleasePolicy.immediateText(
-                from: "  \n ",
-                isEnabled: true,
-                hasStreamingSession: true
-            ) == nil
-        )
     }
 
 }
