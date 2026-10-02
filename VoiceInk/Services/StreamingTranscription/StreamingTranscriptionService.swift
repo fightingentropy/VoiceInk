@@ -322,14 +322,10 @@ final class StreamingTranscriptionService: NSObject {
 
     private static func createProvider(for model: any TranscriptionModel) throws -> any StreamingTranscriptionProvider {
         switch model.provider {
-        case .localVoxtral:
-            return VoxtralNativeStreamingProvider()
         case .xAI:
             return XAIStreamingProvider()
         case .openAI:
             return OpenAIStreamingProvider()
-        case .cartesia:
-            return CartesiaStreamingProvider()
         default:
             throw StreamingTranscriptionError.unsupportedProvider(String(describing: model.provider))
         }

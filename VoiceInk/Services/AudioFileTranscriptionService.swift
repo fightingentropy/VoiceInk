@@ -22,7 +22,7 @@ class AudioTranscriptionService: ObservableObject {
 
     init(modelContext: ModelContext, engine: VoiceInkEngine) {
         self.modelContext = modelContext
-        self.serviceRegistry = TranscriptionServiceRegistry(modelProvider: engine.whisperModelManager)
+        self.serviceRegistry = TranscriptionServiceRegistry()
     }
 
     init(modelContext: ModelContext, serviceRegistry: TranscriptionServiceRegistry) {

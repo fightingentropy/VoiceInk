@@ -1,11 +1,7 @@
 import SwiftUI
-import SwiftData
 
 struct ModelManagementView: View {
-    @EnvironmentObject private var whisperModelManager: WhisperModelManager
     @EnvironmentObject private var transcriptionModelManager: TranscriptionModelManager
-    @State private var customModelToEdit: CustomCloudModel?
-    @StateObject private var customModelManager = CustomModelManager.shared
     @StateObject private var whisperPrompt = WhisperPrompt()
 
     @State private var isShowingSettings = false
@@ -111,79 +107,25 @@ struct ModelManagementView: View {
                     ForEach(displayedModels, id: \.id) { model in
                         ModelCardRowView(
                             model: model,
-                            transcriptionModelManager: transcriptionModelManager,
-                            isDownloaded: whisperModelManager.availableModels.contains { $0.name == model.name },
                             isCurrent: transcriptionModelManager.currentTranscriptionModel?.name == model.name,
-                            downloadProgress: whisperModelManager.downloadProgress,
-                            modelURL: whisperModelManager.availableModels.first { $0.name == model.name }?.url,
                             deleteAction: {
-                                if let customModel = model as? CustomCloudModel {
-                                    alertTitle = "Delete Custom Model"
-                                    alertMessage = "Are you sure you want to delete the custom model '\(customModel.displayName)'?"
-                                    deleteActionClosure = {
-                                        customModelManager.removeCustomModel(withId: customModel.id)
-                                        transcriptionModelManager.refreshAllAvailableModels()
-                                    }
-                                    isShowingDeleteAlert = true
-                                } else if let downloadedModel = whisperModelManager.availableModels.first(where: { $0.name == model.name }) {
-                                    alertTitle = "Delete Model"
-                                    alertMessage = "Are you sure you want to delete the model '\(downloadedModel.name)'?"
-                                    deleteActionClosure = {
-                                        Task {
-                                            await whisperModelManager.deleteModel(downloadedModel)
+                                alertTitle = "Delete Model"
+                                alertMessage = "Delete the local MLX model files for '\(model.displayName)'?"
+                                deleteActionClosure = {
+                                    Task {
+                                        await CohereNativeModelManager.shared.deleteManagedAssets()
+                                        if transcriptionModelManager.currentTranscriptionModel?.name == model.name {
+                                            transcriptionModelManager.clearCurrentTranscriptionModel()
                                         }
                                     }
-                                    isShowingDeleteAlert = true
-                                } else if model is LocalVoxtralModel {
-                                    alertTitle = "Delete Model"
-                                    alertMessage = "Are you sure you want to delete the model '\(model.displayName)'?"
-                                    deleteActionClosure = {
-                                        Task {
-                                            await VoxtralNativeModelManager.shared.deleteModelAssets(for: LocalVoxtralConfiguration.modelName)
-                                            if transcriptionModelManager.currentTranscriptionModel?.name == model.name {
-                                                transcriptionModelManager.clearCurrentTranscriptionModel()
-                                            }
-                                        }
-                                    }
-                                    isShowingDeleteAlert = true
-                                } else if model is LocalCohereTranscribeModel {
-                                    alertTitle = "Delete Model"
-                                    alertMessage = "Delete the local MLX model files for '\(model.displayName)'?"
-                                    deleteActionClosure = {
-                                        Task {
-                                            await CohereNativeModelManager.shared.deleteManagedAssets()
-                                            if transcriptionModelManager.currentTranscriptionModel?.name == model.name {
-                                                transcriptionModelManager.clearCurrentTranscriptionModel()
-                                            }
-                                        }
-                                    }
-                                    isShowingDeleteAlert = true
                                 }
+                                isShowingDeleteAlert = true
                             },
                             setDefaultAction: {
-                                Task {
-                                    transcriptionModelManager.setDefaultTranscriptionModel(model)
-                                }
-                            },
-                            downloadAction: {
-                                if let localModel = model as? LocalModel {
-                                    Task { await whisperModelManager.downloadModel(localModel) }
-                                }
-                            },
-                            editAction: model.provider == .custom ? { customModel in
-                                customModelToEdit = customModel
-                            } : nil
+                                transcriptionModelManager.setDefaultTranscriptionModel(model)
+                            }
                         )
                     }
-
-                    AddCustomModelCardView(
-                        customModelManager: customModelManager,
-                        onModelAdded: {
-                        transcriptionModelManager.refreshAllAvailableModels()
-                        customModelToEdit = nil
-                    },
-                        editingModel: customModelToEdit
-                    )
                 }
             }
         }
@@ -192,12 +134,9 @@ struct ModelManagementView: View {
 
     private var displayedModels: [any TranscriptionModel] {
         let preferredOrder = [
-            "apple-speech",
             "cohere-transcribe-03-2026-local",
-            "voxtral-mini-realtime-local",
             "gpt-live-transcribe",
-            "xai-stt",
-            "ink-2"
+            "xai-stt"
         ]
         let currentModelName = transcriptionModelManager.currentTranscriptionModel?.name
         

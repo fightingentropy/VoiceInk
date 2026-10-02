@@ -234,9 +234,7 @@ struct LocalTranscriptionHotPathTests {
     @Test
     @MainActor
     func registryRejectsRecorderOnlyModelsForAudioFileTranscription() async throws {
-        let registry = TranscriptionServiceRegistry(
-            modelProvider: MockLocalModelProvider()
-        )
+        let registry = TranscriptionServiceRegistry()
         let model = LocalCohereTranscribeModel(
             name: "cohere-transcribe-test",
             displayName: "Cohere Test",
@@ -257,6 +255,41 @@ struct LocalTranscriptionHotPathTests {
                 return
             }
             #expect(modelName == model.displayName)
+        }
+    }
+    @Test(arguments: [ModelProvider.local, .nativeApple, .localVoxtral, .cartesia, .custom])
+    @MainActor
+    func registryRejectsRetiredProviders(_ provider: ModelProvider) {
+        let registry = TranscriptionServiceRegistry()
+        let model = CloudModel(
+            name: "retired", displayName: "Retired Model", description: "Removed",
+            provider: provider, speed: 1, accuracy: 1,
+            isMultilingual: false, supportedLanguages: ["en": "English"]
+        )
+        do {
+            _ = try registry.createSession(for: model)
+            Issue.record("Retired provider unexpectedly created a transcription session.")
+        } catch let error as TranscriptionCapabilityError {
+            guard case .modelUnavailable = error else {
+                Issue.record("Unexpected capability error: \(error.localizedDescription)")
+                return
+            }
+        } catch {
+            Issue.record("Unexpected error: \(error.localizedDescription)")
+        }
+    }
+
+    @Test
+    @MainActor
+    func retainedModelsCreateTheExpectedRecorderSessions() throws {
+        let registry = TranscriptionServiceRegistry()
+        for model in PredefinedModels.models {
+            let session = try registry.createSession(for: model)
+            if model.provider == .cohereTranscribe {
+                #expect(session is FileTranscriptionSession)
+            } else {
+                #expect(session is StreamingTranscriptionSession)
+            }
         }
     }
 }

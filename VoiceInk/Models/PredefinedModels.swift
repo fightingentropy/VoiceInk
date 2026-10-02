@@ -5,11 +5,6 @@ import Foundation
         if !isMultilingual {
             return ["en": "English"]
         } else {
-            // For Apple Native models, return only supported languages in simple format
-            if provider == .nativeApple {
-                let appleSupportedCodes = ["ar", "de", "en", "es", "fr", "it", "ja", "ko", "pt", "yue", "zh"]
-                return allLanguages.filter { appleSupportedCodes.contains($0.key) }
-            }
             if provider == .cohereTranscribe {
                 return cohereTranscribeLanguages
             }
@@ -20,65 +15,6 @@ import Foundation
         }
     }
     
-    // Apple Native Speech specific languages with proper BCP-47 format
-    // Based on actual supported locales from SpeechTranscriber.supportedLocales
-    static let appleNativeLanguages = [
-        // English variants
-        "en-US": "English (United States)",
-        "en-GB": "English (United Kingdom)",
-        "en-CA": "English (Canada)",
-        "en-AU": "English (Australia)",
-        "en-IN": "English (India)",
-        "en-IE": "English (Ireland)",
-        "en-NZ": "English (New Zealand)",
-        "en-ZA": "English (South Africa)",
-        "en-SA": "English (Saudi Arabia)",
-        "en-AE": "English (UAE)",
-        "en-SG": "English (Singapore)",
-        "en-PH": "English (Philippines)",
-        "en-ID": "English (Indonesia)",
-        
-        // Spanish variants
-        "es-ES": "Spanish (Spain)",
-        "es-MX": "Spanish (Mexico)",
-        "es-US": "Spanish (United States)",
-        "es-CO": "Spanish (Colombia)",
-        "es-CL": "Spanish (Chile)",
-        "es-419": "Spanish (Latin America)",
-        
-        // French variants
-        "fr-FR": "French (France)",
-        "fr-CA": "French (Canada)",
-        "fr-BE": "French (Belgium)",
-        "fr-CH": "French (Switzerland)",
-        
-        // German variants
-        "de-DE": "German (Germany)",
-        "de-AT": "German (Austria)",
-        "de-CH": "German (Switzerland)",
-        
-        // Chinese variants
-        "zh-CN": "Chinese Simplified (China)",
-        "zh-TW": "Chinese Traditional (Taiwan)",
-        "zh-HK": "Chinese Traditional (Hong Kong)",
-        
-        // Other Asian languages
-        "ja-JP": "Japanese (Japan)",
-        "ko-KR": "Korean (South Korea)",
-        "yue-CN": "Cantonese (China)",
-        
-        // Portuguese variants
-        "pt-BR": "Portuguese (Brazil)",
-        "pt-PT": "Portuguese (Portugal)",
-        
-        // Italian variants
-        "it-IT": "Italian (Italy)",
-        "it-CH": "Italian (Switzerland)",
-        
-        // Arabic
-        "ar-SA": "Arabic (Saudi Arabia)"
-    ]
-
     static let cohereTranscribeLanguages = [
         "ar": "Arabic",
         "de": "German",
@@ -124,30 +60,7 @@ import Foundation
         "vi": "Vietnamese"
     ]
     
-    static var models: [any TranscriptionModel] {
-        return predefinedModels + CustomModelManager.shared.customModels
-    }
-    
-    private static let predefinedModels: [any TranscriptionModel] = [
-        // Native Apple Model
-        NativeAppleModel(
-            name: "apple-speech",
-            displayName: "Apple Speech",
-            description: "Uses the native Apple Speech framework for transcription. Requires macOS 26",
-            isMultilingualModel: true,
-            supportedLanguages: getLanguageDictionary(isMultilingual: true, provider: .nativeApple)
-        ),
-        
-        LocalVoxtralModel(
-            name: "voxtral-mini-realtime-local",
-            displayName: "Voxtral Realtime (Local MLX)",
-            size: "2.5 GB",
-            description: "Runs locally on Apple Silicon with native MLX inference for low-latency realtime transcription",
-            speed: 0.99,
-            accuracy: 0.97,
-            isMultilingualModel: true,
-            supportedLanguages: getLanguageDictionary(isMultilingual: true, provider: .localVoxtral)
-        ),
+    static let models: [any TranscriptionModel] = [
         LocalCohereTranscribeModel(
             name: "cohere-transcribe-03-2026-local",
             displayName: "Cohere Transcribe (Local MLX)",
@@ -178,16 +91,6 @@ import Foundation
            accuracy: 0.98,
            isMultilingual: true,
            supportedLanguages: getLanguageDictionary(isMultilingual: true, provider: .xAI)
-       ),
-       CloudModel(
-           name: CartesiaStreamingProvider.modelName,
-           displayName: "Ink 2 (Cartesia)",
-           description: "Cartesia's low-latency English speech-to-text model, streamed live with batch fallback.",
-           provider: .cartesia,
-           speed: 1.0,
-           accuracy: 0.99,
-           isMultilingual: false,
-           supportedLanguages: getLanguageDictionary(isMultilingual: false, provider: .cartesia)
        ),
      ]
  

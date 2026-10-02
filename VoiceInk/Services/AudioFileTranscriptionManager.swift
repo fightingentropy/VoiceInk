@@ -66,7 +66,7 @@ class AudioTranscriptionManager: ObservableObject {
                     throw TranscriptionCapabilityError.audioFileInputUnsupported(modelName: currentModel.displayName)
                 }
 
-                let serviceRegistry = TranscriptionServiceRegistry(modelProvider: engine.whisperModelManager)
+                let serviceRegistry = TranscriptionServiceRegistry()
                 defer {
                     serviceRegistry.cleanup()
                 }

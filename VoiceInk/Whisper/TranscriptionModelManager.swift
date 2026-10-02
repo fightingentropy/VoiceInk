@@ -4,7 +4,7 @@ import os
 
 @MainActor
 class TranscriptionModelManager: ObservableObject {
-    private static let preferredDefaultModelNames = ["gpt-live-transcribe", "xai-stt", "ink-2"]
+    private static let preferredDefaultModelNames = ["cohere-transcribe-03-2026-local", "gpt-live-transcribe", "xai-stt"]
 
     @Published var currentTranscriptionModel: (any TranscriptionModel)?
     @Published var allAvailableModels: [any TranscriptionModel]
@@ -13,6 +13,7 @@ class TranscriptionModelManager: ObservableObject {
     private var cohereAvailabilityObserverTask: Task<Void, Never>?
     private let userDefaults: UserDefaults
     private let hasAPIKey: (String) -> Bool
+    private let isCohereDownloaded: () -> Bool
     private let availableModels: () -> [any TranscriptionModel]
 
     private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "TranscriptionModelManager")
@@ -23,11 +24,15 @@ class TranscriptionModelManager: ObservableObject {
         hasAPIKey: @escaping (String) -> Bool = { provider in
             APIKeyManager.shared.hasAPIKey(forProvider: provider)
         },
+        isCohereDownloaded: @escaping () -> Bool = {
+            CohereNativeModelManager.shared.isModelDownloaded()
+        },
         availableModels: @escaping () -> [any TranscriptionModel] = { PredefinedModels.models }
     ) {
         self.whisperModelManager = whisperModelManager
         self.userDefaults = userDefaults
         self.hasAPIKey = hasAPIKey
+        self.isCohereDownloaded = isCohereDownloaded
         self.availableModels = availableModels
         self.allAvailableModels = availableModels()
 
@@ -58,22 +63,12 @@ class TranscriptionModelManager: ObservableObject {
     var usableModels: [any TranscriptionModel] {
         allAvailableModels.filter { model in
             switch model.provider {
-            case .local:
-                return whisperModelManager?.availableModels.contains { $0.name == model.name } ?? false
-            case .nativeApple:
-                if #available(macOS 26, *) {
-                    return true
-                } else {
-                    return false
-                }
-            case .localVoxtral:
-                return true
             case .cohereTranscribe:
-                return CohereNativeModelManager.shared.isModelDownloaded()
-            case .openAI, .xAI, .cartesia:
+                return isCohereDownloaded()
+            case .openAI, .xAI:
                 return hasAPIKey(model.provider.apiKeyProviderName)
-            case .custom:
-                return true
+            default:
+                return false
             }
         }
     }
@@ -99,8 +94,11 @@ class TranscriptionModelManager: ObservableObject {
     // MARK: - Set default model
 
     func setDefaultTranscriptionModel(_ model: any TranscriptionModel) {
+        guard let availableModel = allAvailableModels.first(where: {
+            $0.name == model.name && $0.provider == model.provider
+        }) else { return }
         setDefaultTranscriptionModel(
-            model,
+            availableModel,
             previousModelName: currentTranscriptionModel?.name
         )
     }

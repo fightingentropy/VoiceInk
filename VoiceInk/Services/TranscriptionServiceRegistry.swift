@@ -4,30 +4,19 @@ import os
 
 @MainActor
 class TranscriptionServiceRegistry {
-    private weak var modelProvider: (any LocalModelProvider)?
     private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "TranscriptionServiceRegistry")
 
-    private(set) lazy var localTranscriptionService = LocalTranscriptionService(
-        modelProvider: modelProvider
-    )
     private(set) lazy var cloudTranscriptionService = CloudTranscriptionService()
-    private(set) lazy var nativeAppleTranscriptionService = NativeAppleTranscriptionService()
     private(set) lazy var cohereTranscribeTranscriptionService = CohereTranscribeTranscriptionService()
-
-    init(modelProvider: any LocalModelProvider) {
-        self.modelProvider = modelProvider
-    }
 
     private func fileService(for model: any TranscriptionModel) throws -> any TranscriptionService {
         switch model.provider {
-        case .local:
-            return localTranscriptionService
-        case .nativeApple:
-            return nativeAppleTranscriptionService
-        case .localVoxtral, .cohereTranscribe:
+        case .cohereTranscribe:
             throw TranscriptionCapabilityError.audioFileInputUnsupported(modelName: model.displayName)
-        default:
+        case .openAI, .xAI:
             return cloudTranscriptionService
+        default:
+            throw TranscriptionCapabilityError.modelUnavailable(modelName: model.displayName)
         }
     }
 
@@ -35,14 +24,10 @@ class TranscriptionServiceRegistry {
         switch model.provider {
         case .cohereTranscribe:
             return cohereTranscribeTranscriptionService
-        case .local:
-            return localTranscriptionService
-        case .nativeApple:
-            return nativeAppleTranscriptionService
-        case .localVoxtral:
-            throw TranscriptionCapabilityError.recorderUnsupported(modelName: model.displayName)
-        default:
+        case .openAI, .xAI:
             return cloudTranscriptionService
+        default:
+            throw TranscriptionCapabilityError.modelUnavailable(modelName: model.displayName)
         }
     }
 
@@ -53,10 +38,6 @@ class TranscriptionServiceRegistry {
         let service = try fileService(for: model)
         logger.debug("Transcribing with \(model.displayName, privacy: .public) using \(String(describing: type(of: service)), privacy: .public)")
         let text = try await service.transcribe(audioURL: audioURL, model: model)
-
-        if model.provider == .local {
-            NotificationCenter.default.post(name: .localModelDidUse, object: nil)
-        }
 
         return text
     }
@@ -80,22 +61,17 @@ class TranscriptionServiceRegistry {
     /// Whether the given model supports streaming transcription
     private func supportsStreaming(model: any TranscriptionModel) -> Bool {
         switch model.provider {
-        case .localVoxtral:
-            return model.name == "voxtral-mini-realtime-local"
         case .xAI:
             return model.name == "xai-stt"
         case .openAI:
             return model.name == "gpt-live-transcribe"
-        case .cartesia:
-            return model.name == CartesiaStreamingProvider.modelName
         default:
             return false
         }
     }
 
     func cleanup() {
-        // Both services are now actor-isolated, so fire their cleanups as
-        // detached tasks. The registry's own callers don't await the result.
+        // The registry's callers do not await the actor's cleanup.
         let cohere = cohereTranscribeTranscriptionService
         Task {
             await cohere.cleanup()

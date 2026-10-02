@@ -3,6 +3,7 @@ import Foundation
 enum TranscriptionCapabilityError: LocalizedError {
     case audioFileInputUnsupported(modelName: String)
     case recorderUnsupported(modelName: String)
+    case modelUnavailable(modelName: String)
 
     var errorDescription: String? {
         switch self {
@@ -10,6 +11,8 @@ enum TranscriptionCapabilityError: LocalizedError {
             return "\(modelName) only supports live recorder transcription."
         case let .recorderUnsupported(modelName):
             return "\(modelName) does not support recorder-based transcription."
+        case let .modelUnavailable(modelName):
+            return "\(modelName) is no longer available. Select Cohere, OpenAI Live, or xAI in Models."
         }
     }
 }

@@ -53,9 +53,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
 
         self.recordingsDirectory = AppStoragePaths.recordingsDirectory
 
-        self.serviceRegistry = TranscriptionServiceRegistry(
-            modelProvider: whisperModelManager
-        )
+        self.serviceRegistry = TranscriptionServiceRegistry()
         self.pipeline = TranscriptionPipeline(
             modelContext: modelContext,
             serviceRegistry: serviceRegistry
