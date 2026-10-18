@@ -4,6 +4,10 @@ import os
 /// Encapsulates a single recording-to-transcription lifecycle (streaming or file-based).
 @MainActor
 protocol TranscriptionSession: AnyObject {
+    /// Whether `transcribe(audioURL:)` may read the recorded WAV. When false the
+    /// recorder skips writing it and the session works from streamed PCM alone.
+    var needsRecordedAudioFile: Bool { get }
+
     /// Prepares the session. Returns an audio chunk callback for streaming, or nil for file-based.
     func prepare(model: any TranscriptionModel) async throws -> (@Sendable (Data) -> Void)?
 
@@ -29,6 +33,10 @@ final class FileTranscriptionSession: TranscriptionSession {
 
     init(service: any RecorderTranscriptionService) {
         self.service = service
+    }
+
+    var needsRecordedAudioFile: Bool {
+        !(service is PCMBufferTranscriptionService)
     }
 
     func prepare(model: any TranscriptionModel) async throws -> (@Sendable (Data) -> Void)? {
@@ -114,6 +122,10 @@ final class StreamingTranscriptionSession: TranscriptionSession {
     ) {
         self.streamingService = streamingService
         self.fallbackService = fallbackService
+    }
+
+    var needsRecordedAudioFile: Bool {
+        fallbackService != nil
     }
 
     func prepare(model: any TranscriptionModel) async throws -> (@Sendable (Data) -> Void)? {

@@ -3,44 +3,38 @@ import os
 
 struct TranscriptionOutputFilter {
     private static let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "TranscriptionOutputFilter")
-    
-    private static let hallucinationPatterns = [
+
+    // Compiled once: this runs on every dictation before paste.
+    private static let tagBlockRegex = try? NSRegularExpression(
+        pattern: #"<([A-Za-z][A-Za-z0-9:_-]*)[^>]*>[\s\S]*?</\1>"#
+    )
+
+    private static let hallucinationRegexes = [
         #"\[.*?\]"#,     // []
         #"\(.*?\)"#,     // ()
         #"\{.*?\}"#      // {}
-    ]
+    ].compactMap { try? NSRegularExpression(pattern: $0) }
+
+    private static let repeatedWhitespaceRegex = try? NSRegularExpression(pattern: #"\s{2,}"#)
 
     static func filter(_ text: String) -> String {
         var filteredText = text
 
         // Remove <TAG>...</TAG> blocks
-        let tagBlockPattern = #"<([A-Za-z][A-Za-z0-9:_-]*)[^>]*>[\s\S]*?</\1>"#
-        if let regex = try? NSRegularExpression(pattern: tagBlockPattern) {
-            let range = NSRange(filteredText.startIndex..., in: filteredText)
-            filteredText = regex.stringByReplacingMatches(in: filteredText, options: [], range: range, withTemplate: "")
-        }
+        filteredText = replacingMatches(of: tagBlockRegex, in: filteredText, with: "")
 
         // Remove bracketed hallucinations
-        for pattern in hallucinationPatterns {
-            if let regex = try? NSRegularExpression(pattern: pattern) {
-                let range = NSRange(filteredText.startIndex..., in: filteredText)
-                filteredText = regex.stringByReplacingMatches(in: filteredText, options: [], range: range, withTemplate: "")
-            }
+        for regex in hallucinationRegexes {
+            filteredText = replacingMatches(of: regex, in: filteredText, with: "")
         }
 
         // Remove filler words (if enabled)
         if FillerWordManager.shared.isEnabled {
-            for fillerWord in FillerWordManager.shared.fillerWords {
-                let pattern = "\\b\(NSRegularExpression.escapedPattern(for: fillerWord))\\b[,.]?"
-                if let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) {
-                    let range = NSRange(filteredText.startIndex..., in: filteredText)
-                    filteredText = regex.stringByReplacingMatches(in: filteredText, options: [], range: range, withTemplate: "")
-                }
-            }
+            filteredText = replacingMatches(of: FillerWordManager.shared.fillerWordsRegex, in: filteredText, with: "")
         }
 
         // Clean whitespace
-        filteredText = filteredText.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+        filteredText = replacingMatches(of: repeatedWhitespaceRegex, in: filteredText, with: " ")
         filteredText = filteredText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         // Log results
@@ -52,4 +46,10 @@ struct TranscriptionOutputFilter {
 
         return filteredText
     }
-} 
+
+    private static func replacingMatches(of regex: NSRegularExpression?, in text: String, with template: String) -> String {
+        guard let regex else { return text }
+        let range = NSRange(text.startIndex..., in: text)
+        return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: template)
+    }
+}

@@ -4,6 +4,8 @@ import SwiftData
 final class WordReplacementService: @unchecked Sendable {
     static let shared = WordReplacementService()
 
+    private static let wordBoundaryRegexes = RegexCache()
+
     private init() {}
 
     func applyReplacements(to text: String, using context: ModelContext) -> String {
@@ -50,7 +52,7 @@ final class WordReplacementService: @unchecked Sendable {
         }
 
         let pattern = "\\b\(NSRegularExpression.escapedPattern(for: original))\\b"
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else {
+        guard let regex = wordBoundaryRegexes.regex(for: pattern, options: .caseInsensitive) else {
             return text
         }
 
@@ -82,5 +84,30 @@ final class WordReplacementService: @unchecked Sendable {
         }
 
         return true
+    }
+}
+
+/// Compiled replacement patterns, reused across dictations instead of being
+/// rebuilt for every dictionary entry on every transcript.
+private final class RegexCache: @unchecked Sendable {
+    private static let capacity = 512
+
+    private let lock = NSLock()
+    private var regexes: [String: NSRegularExpression] = [:]
+
+    func regex(for pattern: String, options: NSRegularExpression.Options) -> NSRegularExpression? {
+        lock.withLock {
+            if let regex = regexes[pattern] {
+                return regex
+            }
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else {
+                return nil
+            }
+            if regexes.count >= Self.capacity {
+                regexes.removeAll()
+            }
+            regexes[pattern] = regex
+            return regex
+        }
     }
 }

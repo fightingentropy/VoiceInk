@@ -103,8 +103,10 @@ class Recorder: NSObject, ObservableObject {
         }
     }
 
-    func startRecording(toOutputFile url: URL) async throws {
-        logger.notice("startRecording called – deviceID=\(self.deviceManager.getCurrentDevice(), privacy: .public), file=\(url.lastPathComponent, privacy: .public)")
+    /// Starts capturing audio. Pass nil for `url` when the session consumes the
+    /// streamed PCM chunks alone and no WAV needs to be written.
+    func startRecording(toOutputFile url: URL?) async throws {
+        logger.notice("startRecording called – deviceID=\(self.deviceManager.getCurrentDevice(), privacy: .public), file=\(url?.lastPathComponent ?? "none", privacy: .public)")
         deviceManager.isRecordingActive = true
         
         let currentDeviceID = deviceManager.getCurrentDevice()

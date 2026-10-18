@@ -14,8 +14,13 @@ final class FillerWordManager: ObservableObject, @unchecked Sendable {
     @Published var fillerWords: [String] {
         didSet {
             UserDefaults.standard.set(fillerWords, forKey: fillerWordsKey)
+            fillerWordsRegex = Self.makeFillerWordsRegex(for: fillerWords)
         }
     }
+
+    /// Matches every filler word in one case-insensitive pass. Rebuilt only
+    /// when the list changes, rather than compiling a regex per word per dictation.
+    private(set) var fillerWordsRegex: NSRegularExpression?
 
     var isEnabled: Bool {
         UserDefaults.standard.bool(forKey: removeFillerWordsKey)
@@ -27,6 +32,21 @@ final class FillerWordManager: ObservableObject, @unchecked Sendable {
         } else {
             self.fillerWords = Self.defaultFillerWords
         }
+        fillerWordsRegex = Self.makeFillerWordsRegex(for: fillerWords)
+    }
+
+    static func makeFillerWordsRegex(for words: [String]) -> NSRegularExpression? {
+        // Longest first so multi-word entries win over their prefixes.
+        let alternatives = words
+            .filter { !$0.isEmpty }
+            .sorted { $0.count > $1.count }
+            .map(NSRegularExpression.escapedPattern(for:))
+        guard !alternatives.isEmpty else { return nil }
+
+        return try? NSRegularExpression(
+            pattern: "\\b(?:\(alternatives.joined(separator: "|")))\\b[,.]?",
+            options: .caseInsensitive
+        )
     }
 
     func addWord(_ word: String) -> Bool {

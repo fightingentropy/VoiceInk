@@ -20,29 +20,22 @@ enum CohereNativeEncoderLoaderError: LocalizedError {
     }
 }
 
+/// Loaded weights and decoder cache. Language-independent: the language and
+/// punctuation prompt comes from the per-call bootstrap.
 final class CohereNativePreparedState: @unchecked Sendable {
-    let bootstrap: CohereNativeBootstrap
     let model: CohereNativeConditionalGenerationModel
     let summary: CohereNativeEncoderWarmupSummary
-    let promptInputIDs: MLXArray
-    let promptPositions: MLXArray
     let singleStepPositions: [MLXArray]
     let decoderCache: CohereNativeDecoderCache
 
     init(
-        bootstrap: CohereNativeBootstrap,
         model: CohereNativeConditionalGenerationModel,
         summary: CohereNativeEncoderWarmupSummary,
-        promptInputIDs: MLXArray,
-        promptPositions: MLXArray,
         singleStepPositions: [MLXArray],
         decoderCache: CohereNativeDecoderCache
     ) {
-        self.bootstrap = bootstrap
         self.model = model
         self.summary = summary
-        self.promptInputIDs = promptInputIDs
-        self.promptPositions = promptPositions
         self.singleStepPositions = singleStepPositions
         self.decoderCache = decoderCache
     }
@@ -1436,11 +1429,8 @@ enum CohereNativeEncoderLoader {
         )
 
         return CohereNativePreparedState(
-            bootstrap: bootstrap,
             model: model,
             summary: summary,
-            promptInputIDs: promptInputIDs,
-            promptPositions: promptPositions,
             singleStepPositions: singleStepPositions,
             decoderCache: decoderCache
         )

@@ -194,7 +194,12 @@ class VoiceInkEngine: NSObject, ObservableObject {
                             }
 
                             self.recordingStartupGeneration = startupGeneration
-                            try await self.recorder.startRecording(toOutputFile: permanentURL)
+                            // The URL still identifies this recording; the WAV itself is
+                            // only written when the session might read it (e.g. a
+                            // cloud fallback). Cohere works from the streamed PCM.
+                            try await self.recorder.startRecording(
+                                toOutputFile: session.needsRecordedAudioFile ? permanentURL : nil
+                            )
                             if self.recordingStartupGeneration == startupGeneration {
                                 self.recordingStartupGeneration = nil
                             }
@@ -463,11 +468,13 @@ class VoiceInkEngine: NSObject, ObservableObject {
     }
 
     func retainOnlyLocalModelResources(for model: (any TranscriptionModel)?) async {
-        if model?.provider != .cohereTranscribe {
-            await serviceRegistry.cohereTranscribeTranscriptionService.cleanup()
-        }
+        guard model?.provider != .cohereTranscribe else { return }
 
-        await releaseFreedHeapPages()
+        // This runs after every dictation, so only walk the heap when a model
+        // was actually released.
+        if await serviceRegistry.cohereTranscribeTranscriptionService.cleanup() {
+            await releaseFreedHeapPages()
+        }
     }
 
     /// Ask malloc to hand freed-but-still-mapped pages back to the OS.
@@ -478,8 +485,8 @@ class VoiceInkEngine: NSObject, ObservableObject {
     /// so Activity Monitor keeps showing ~150MB+ long after the model is gone.
     /// `malloc_zone_pressure_relief(nil, 0)` walks every zone and returns what
     /// it can. Run off the main actor: the heap walk is synchronous and can
-    /// briefly block. Unloads are infrequent (idle timer / model switch), so
-    /// the cost is negligible.
+    /// briefly block. Callers only run it after an actual unload (idle timer /
+    /// model switch), so the cost is negligible.
     private nonisolated func releaseFreedHeapPages() async {
         await Task.detached(priority: .utility) {
             _ = malloc_zone_pressure_relief(nil, 0)

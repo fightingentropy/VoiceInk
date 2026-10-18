@@ -25,7 +25,9 @@ final class CohereTranscribeTranscriptionService: PCMBufferTranscriptionService,
         _ = try await CohereNativeRuntime.shared.warmupModel(language: language)
     }
 
-    func cleanup() async {
+    /// Returns whether a loaded model was released.
+    @discardableResult
+    func cleanup() async -> Bool {
         await CohereNativeRuntime.shared.clearPreparedBootstraps()
     }
 

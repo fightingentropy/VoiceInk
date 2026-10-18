@@ -2,6 +2,7 @@
 // Unit tests over SpokenPunctuationFormatter and DictationLiteralFormatter,
 // mirroring FluidVoice's DictationE2ETests expectations.
 
+import Foundation
 import Testing
 @testable import VoiceInk
 
@@ -314,5 +315,37 @@ struct DictationFormattingTests {
                 in: "Open folder"
             ) == "Open C:\\temp\\file"
         )
+    }
+
+    @Test func dictionaryReplacementsReuseCompiledPatternsAcrossCalls() {
+        #expect(WordReplacementService.replacing("teh", with: "the", in: "teh cat") == "the cat")
+        #expect(WordReplacementService.replacing("teh", with: "the", in: "TEH dog, teh end") == "the dog, the end")
+    }
+
+    // MARK: - Output filter
+
+    @Test func outputFilterStripsTagsBracketsAndExtraWhitespace() {
+        #expect(
+            TranscriptionOutputFilter.filter("Hello [music] world (laughs)  <note>aside</note> done {x}")
+                == "Hello world done"
+        )
+    }
+
+    @Test func fillerWordRegexRemovesEveryFillerInOnePassLongestFirst() throws {
+        let regex = try #require(
+            FillerWordManager.makeFillerWordsRegex(for: ["uh", "um", "uh huh"])
+        )
+        let text = "Um, so uh huh I think, uh, yes. Umbrella stays."
+        let stripped = regex.stringByReplacingMatches(
+            in: text,
+            range: NSRange(text.startIndex..., in: text),
+            withTemplate: ""
+        )
+
+        #expect(stripped.split(separator: " ").joined(separator: " ") == "so I think, yes. Umbrella stays.")
+    }
+
+    @Test func fillerWordRegexIsNilForAnEmptyList() {
+        #expect(FillerWordManager.makeFillerWordsRegex(for: []) == nil)
     }
 }

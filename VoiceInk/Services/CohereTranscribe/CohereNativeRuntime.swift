@@ -226,9 +226,10 @@ actor CohereNativeRuntime {
         decoderCache.resetForTranscription()
         var currentLogits: MLXArray?
 
+        let promptLength = promptTokenIDs.count
         currentLogits = preparedState.model.prefill(
-            inputIDs: preparedState.promptInputIDs,
-            positions: preparedState.promptPositions,
+            inputIDs: MLXArray(promptTokenIDs, [1, promptLength]),
+            positions: MLXArray(Array(Int32(0) ..< Int32(promptLength)), [1, promptLength]),
             decoderContext: decoderContext,
             cache: decoderCache,
             applyLogSoftmax: false
@@ -349,20 +350,26 @@ actor CohereNativeRuntime {
         return ranges
     }
 
-    func clearPreparedBootstraps() {
+    /// Returns whether a loaded model was released.
+    @discardableResult
+    func clearPreparedBootstraps() -> Bool {
+        let releasedModel = !preparedStates.isEmpty
         bootstraps.removeAll()
         preparedStates.removeAll()
         Memory.clearCache()
+        return releasedModel
     }
 
+    /// Weights are shared across languages and punctuation modes, so the
+    /// prepared state is keyed by model alone; switching language only swaps
+    /// the prompt tokens instead of loading another copy of the model.
     private func preparedState(
         for modelReference: String,
         language: String,
         punctuation: Bool,
         autoDownload: Bool
     ) async throws -> CohereNativePreparedState {
-        let cacheKey = "\(modelReference)|\(language.lowercased())|\(punctuation)"
-        if let cachedPreparedState = preparedStates[cacheKey] {
+        if let cachedPreparedState = preparedStates[modelReference] {
             return cachedPreparedState
         }
 
@@ -373,7 +380,7 @@ actor CohereNativeRuntime {
             autoDownload: autoDownload
         )
         let loadedPreparedState = try CohereNativeEncoderLoader.loadPreparedState(from: bootstrap)
-        preparedStates[cacheKey] = loadedPreparedState
+        preparedStates[modelReference] = loadedPreparedState
         return loadedPreparedState
     }
 

@@ -277,8 +277,9 @@ final class CoreAudioRecorder: @unchecked Sendable {
 
     // MARK: - Public Interface
 
-    /// Starts recording from the specified device to the given URL (WAV format)
-    func startRecording(toOutputFile url: URL, deviceID: AudioDeviceID) throws {
+    /// Starts recording from the specified device, writing a WAV to `url` when
+    /// one is given. Converted PCM is always delivered through `onAudioChunk`.
+    func startRecording(toOutputFile url: URL?, deviceID: AudioDeviceID) throws {
         // Stop any existing recording
         stopRecording()
 
@@ -311,8 +312,10 @@ final class CoreAudioRecorder: @unchecked Sendable {
         // Step 4: Set up the input callback
         try setupInputCallback()
 
-        // Step 5: Create the output file
-        try createOutputFile(at: url)
+        // Step 5: Create the output file, if one was requested
+        if let url {
+            try createOutputFile(at: url)
+        }
 
         // Step 6: Start the drain worker, then the AudioUnit
         startWorker()
@@ -851,8 +854,6 @@ final class CoreAudioRecorder: @unchecked Sendable {
     // MARK: - Drain Worker
 
     private func startWorker() {
-        guard let file = audioFile else { return }
-
         let ring = AudioPacketRing()
         self.ring = ring
         let semaphore = DispatchSemaphore(value: 0)
@@ -873,7 +874,7 @@ final class CoreAudioRecorder: @unchecked Sendable {
         let chunkHandler: @Sendable () -> (@Sendable (_ data: Data) -> Void)? = { [weak self] in
             self?.onAudioChunk
         }
-        let fileRef = AudioFileRef(ref: file)
+        let fileRef = audioFile.map(AudioFileRef.init(ref:))
         let thread = Thread {
             Self.workerLoop(
                 ring: ring,
@@ -895,7 +896,7 @@ final class CoreAudioRecorder: @unchecked Sendable {
 
     private static func workerLoop(
         ring: AudioPacketRing,
-        file fileRef: AudioFileRef,
+        file fileRef: AudioFileRef?,
         packetSemaphore: DispatchSemaphore,
         done: DispatchSemaphore,
         stopRequested: ManagedAtomic<Bool>,
@@ -904,29 +905,31 @@ final class CoreAudioRecorder: @unchecked Sendable {
         meterSink: @Sendable (UnsafePointer<Float32>, Int) -> Void,
         chunkHandler: @Sendable () -> (@Sendable (_ data: Data) -> Void)?
     ) {
-        let file = fileRef.ref
+        let file = fileRef?.ref
         let resampler = MonoResampler16k(logger: logger)
         var framesCaptured: UInt64 = 0
-        var framesWritten: UInt64 = 0
+        var framesDelivered: UInt64 = 0
         var firstChunkDelivered = false
 
         func deliver(_ buffer: AVAudioPCMBuffer) {
             let frameCount = Int(buffer.frameLength)
             guard frameCount > 0, let channel = buffer.int16ChannelData?[0] else { return }
 
-            var outputBufferList = AudioBufferList(
-                mNumberBuffers: 1,
-                mBuffers: AudioBuffer(
-                    mNumberChannels: 1,
-                    mDataByteSize: UInt32(frameCount * MemoryLayout<Int16>.size),
-                    mData: UnsafeMutableRawPointer(channel)
+            if let file {
+                var outputBufferList = AudioBufferList(
+                    mNumberBuffers: 1,
+                    mBuffers: AudioBuffer(
+                        mNumberChannels: 1,
+                        mDataByteSize: UInt32(frameCount * MemoryLayout<Int16>.size),
+                        mData: UnsafeMutableRawPointer(channel)
+                    )
                 )
-            )
-            let writeStatus = ExtAudioFileWrite(file, UInt32(frameCount), &outputBufferList)
-            if writeStatus != noErr {
-                logger.error("🎙️ ExtAudioFileWrite failed with status: \(writeStatus, privacy: .public)")
+                let writeStatus = ExtAudioFileWrite(file, UInt32(frameCount), &outputBufferList)
+                if writeStatus != noErr {
+                    logger.error("🎙️ ExtAudioFileWrite failed with status: \(writeStatus, privacy: .public)")
+                }
             }
-            framesWritten &+= UInt64(frameCount)
+            framesDelivered &+= UInt64(frameCount)
 
             if !firstChunkDelivered {
                 firstChunkDelivered = true
@@ -960,10 +963,12 @@ final class CoreAudioRecorder: @unchecked Sendable {
         }
 
         resampler.flush(sink: deliver)
-        ExtAudioFileDispose(file)
+        if let file {
+            ExtAudioFileDispose(file)
+        }
 
         let dropped = ring.droppedPackets.load(ordering: .relaxed)
-        logger.notice("🎙️ Recording finished: capturedFrames=\(framesCaptured, privacy: .public), writtenFrames=\(framesWritten, privacy: .public), droppedPackets=\(dropped, privacy: .public), tailFramesFlushed=\(resampler.tailFramesFlushed, privacy: .public)")
+        logger.notice("🎙️ Recording finished: capturedFrames=\(framesCaptured, privacy: .public), deliveredFrames=\(framesDelivered, privacy: .public), wroteFile=\(file != nil, privacy: .public), droppedPackets=\(dropped, privacy: .public), tailFramesFlushed=\(resampler.tailFramesFlushed, privacy: .public)")
 
         done.signal()
     }
