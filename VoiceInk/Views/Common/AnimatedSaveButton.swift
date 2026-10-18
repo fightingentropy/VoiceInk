@@ -7,7 +7,6 @@ private let animatedSaveButtonLogger = Logger(subsystem: "com.fightingentropy.vo
 struct AnimatedSaveButton: View {
     let textToSave: String
     @State private var isSaved: Bool = false
-    @State private var showingSavePanel = false
     
     var body: some View {
         Menu {

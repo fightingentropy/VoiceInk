@@ -7,7 +7,6 @@ struct StyleConstants {
 struct CardBackground: View {
     var isSelected: Bool
     var cornerRadius: CGFloat = StyleConstants.cornerRadius
-    var useAccentGradientWhenSelected: Bool = false
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)

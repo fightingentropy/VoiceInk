@@ -2,13 +2,6 @@ import Foundation
 import MLX
 import MLXNN
 
-struct CohereNativeEncoderWarmupSummary: Sendable {
-    let outputShape: [Int]
-    let encodedLengths: [Int]
-    let decoderLogitsShape: [Int]
-    let parameterCount: Int
-}
-
 enum CohereNativeEncoderLoaderError: LocalizedError {
     case missingWeights(URL)
 
@@ -24,18 +17,15 @@ enum CohereNativeEncoderLoaderError: LocalizedError {
 /// punctuation prompt comes from the per-call bootstrap.
 final class CohereNativePreparedState: @unchecked Sendable {
     let model: CohereNativeConditionalGenerationModel
-    let summary: CohereNativeEncoderWarmupSummary
     let singleStepPositions: [MLXArray]
     let decoderCache: CohereNativeDecoderCache
 
     init(
         model: CohereNativeConditionalGenerationModel,
-        summary: CohereNativeEncoderWarmupSummary,
         singleStepPositions: [MLXArray],
         decoderCache: CohereNativeDecoderCache
     ) {
         self.model = model
-        self.summary = summary
         self.singleStepPositions = singleStepPositions
         self.decoderCache = decoderCache
     }
@@ -1348,7 +1338,10 @@ final class CohereNativeConditionalGenerationModel: Module {
 }
 
 enum CohereNativeEncoderLoader {
-    private static let mlxCacheLimit = 8 * 1024 * 1024 * 1024
+    // Freed buffers stay cached up to this limit. One transcription's working
+    // set is ~0.6 GB, so 1 GB avoids reallocation; the old 8 GB limit let the
+    // cache grow to ~4.4 GB on top of the 2.4 GB of weights.
+    private static let mlxCacheLimit = 1024 * 1024 * 1024
 
     static func loadPreparedState(from bootstrap: CohereNativeBootstrap) throws -> CohereNativePreparedState {
         Memory.cacheLimit = mlxCacheLimit
@@ -1421,16 +1414,8 @@ enum CohereNativeEncoderLoader {
         eval(encoderHiddenStates)
         decoderCache.resetForTranscription()
 
-        let summary = CohereNativeEncoderWarmupSummary(
-            outputShape: encoderHiddenStates.shape,
-            encodedLengths: encodedLengths,
-            decoderLogitsShape: logits.shape,
-            parameterCount: weights.count
-        )
-
         return CohereNativePreparedState(
             model: model,
-            summary: summary,
             singleStepPositions: singleStepPositions,
             decoderCache: decoderCache
         )

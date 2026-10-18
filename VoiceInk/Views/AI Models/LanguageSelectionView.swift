@@ -1,18 +1,9 @@
 import SwiftUI
 
-// Define a display mode for flexible usage
-enum LanguageDisplayMode {
-    case full // For settings page with descriptions
-    case menuItem // For menu bar with compact layout
-}
-
 struct LanguageSelectionView: View {
     @ObservedObject var transcriptionModelManager: TranscriptionModelManager
     @AppStorage("SelectedLanguage") private var selectedLanguage: String = "en"
-    // Add display mode parameter with full as the default
-    var displayMode: LanguageDisplayMode = .full
     @ObservedObject var whisperPrompt: WhisperPrompt
-    var showsBackground = true
 
     private func updateLanguage(_ language: String) {
         // Update UI state - the UserDefaults updating is now automatic with @AppStorage
@@ -59,35 +50,7 @@ struct LanguageSelectionView: View {
         }
     }
 
-    // Function to get current model's supported languages
-    private func getCurrentModelLanguages() -> [String: String] {
-        guard let currentModel = transcriptionModelManager.currentTranscriptionModel else {
-            return ["en": "English"] // Default to English if no model found
-        }
-        return currentModel.supportedLanguages
-    }
-
-    // Get the display name of the current language
-    private func currentLanguageDisplayName() -> String {
-        if let currentModel = transcriptionModelManager.currentTranscriptionModel,
-           currentModel.supportedLanguages[selectedLanguage] == nil {
-            return currentModel.supportedLanguages[defaultLanguage(for: currentModel)] ?? "Unknown"
-        }
-
-        return getCurrentModelLanguages()[selectedLanguage] ?? "Unknown"
-    }
-
     var body: some View {
-        switch displayMode {
-        case .full:
-            fullView
-        case .menuItem:
-            menuItemView
-        }
-    }
-
-    // The original full view layout for settings page
-    private var fullView: some View {
         languageSelectionSection
             .onAppear {
                 ensureSupportedLanguageSelection()
@@ -140,66 +103,8 @@ struct LanguageSelectionView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, showsBackground ? 14 : 16)
+        .padding(.horizontal, 16)
         .frame(minHeight: 48)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            if showsBackground {
-                CardBackground(isSelected: false)
-            }
-        }
-    }
-
-    // New compact view for menu bar
-    private var menuItemView: some View {
-        Group {
-            if isMultilingualModel() {
-                Menu {
-                    ForEach(
-                        getCurrentModelLanguages().sorted(by: {
-                            if $0.key == "auto" { return true }
-                            if $1.key == "auto" { return false }
-                            return $0.value < $1.value
-                        }), id: \.key
-                    ) { key, value in
-                        Button {
-                            updateLanguage(key)
-                        } label: {
-                            HStack {
-                                Text(value)
-                                if selectedLanguage == key {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    HStack {
-                        Text("Language: \(currentLanguageDisplayName())")
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 10))
-                    }
-                }
-            } else {
-                // For English-only models
-                Button {
-                    // Do nothing, just showing info
-                } label: {
-                    Text("Language: English (only)")
-                        .foregroundColor(.secondary)
-                }
-                .disabled(true)
-                .onAppear {
-                    // Ensure English is set for English-only models
-                    updateLanguage("en")
-                }
-            }
-        }
-        .onAppear {
-            ensureSupportedLanguageSelection()
-        }
-        .onChange(of: transcriptionModelManager.currentTranscriptionModel?.name) { _, _ in
-            ensureSupportedLanguageSelection()
-        }
     }
 }

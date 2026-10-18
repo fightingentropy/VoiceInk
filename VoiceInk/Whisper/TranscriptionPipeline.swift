@@ -22,7 +22,6 @@ class TranscriptionPipeline {
     /// Run the full pipeline for a given transcription record.
     /// - Parameters:
     ///   - audioURL: The recorded audio file.
-    ///   - recordedAt: Timestamp captured when recording ended.
     ///   - model: The transcription model to use.
     ///   - session: An active streaming session if one was prepared, otherwise nil.
     ///   - shouldCancel: Returns true if the user requested cancellation.
@@ -30,10 +29,8 @@ class TranscriptionPipeline {
     ///   - onDismiss: Called at the end to dismiss the recorder panel.
     func run(
         audioURL: URL,
-        recordedAt _: Date,
         model: any TranscriptionModel,
         session: TranscriptionSession?,
-        onStateChange: @escaping (RecordingState) -> Void,
         shouldCancel: () -> Bool,
         onCleanup: @escaping () async -> Void,
         onDismiss: @escaping () async -> Void

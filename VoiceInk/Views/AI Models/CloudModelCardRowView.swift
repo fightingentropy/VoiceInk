@@ -10,15 +10,9 @@ struct CloudModelCardView: View {
     @EnvironmentObject private var transcriptionModelManager: TranscriptionModelManager
     @State private var isExpanded = false
     @State private var apiKey = ""
-    @State private var isVerifying = false
-    @State private var verificationStatus: VerificationStatus = .none
+    @State private var isKeySaved = false
     @State private var isConfiguredState: Bool = false
-    @State private var verificationError: String? = nil
-    
-    enum VerificationStatus {
-        case none, verifying, success, failure
-    }
-    
+
     private var isConfigured: Bool {
         APIKeyManager.shared.hasAPIKey(forProvider: providerKey)
     }
@@ -27,18 +21,6 @@ struct CloudModelCardView: View {
         model.provider.apiKeyProviderName
     }
 
-    private var primaryConfigurationButtonTitle: String {
-        if isVerifying {
-            return "Saving..."
-        }
-
-        return "Save"
-    }
-
-    private var successMessage: String {
-        "API key saved."
-    }
-    
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Main card content
@@ -63,7 +45,7 @@ struct CloudModelCardView: View {
                     .padding(16)
             }
         }
-        .background(CardBackground(isSelected: isCurrent, useAccentGradientWhenSelected: isCurrent))
+        .background(CardBackground(isSelected: isCurrent))
         .onAppear {
             loadSavedAPIKey()
             isConfiguredState = isConfigured
@@ -211,37 +193,20 @@ struct CloudModelCardView: View {
             HStack(spacing: 8) {
                 SecureField("Enter your \(model.provider.rawValue) API key", text: $apiKey)
                     .textFieldStyle(.roundedBorder)
-                    .disabled(isVerifying)
                 
-                Button(action: saveOrVerifyAPIKey) {
+                Button(action: saveAPIKey) {
                     HStack(spacing: 4) {
-                        if isVerifying {
-                            ProgressView()
-                                .scaleEffect(0.7)
-                                .frame(width: 12, height: 12)
-                        } else {
-                            Image(systemName: verificationStatus == .success ? "checkmark" : "checkmark.shield")
-                        }
-                        Text(primaryConfigurationButtonTitle)
+                        Image(systemName: isKeySaved ? "checkmark" : "checkmark.shield")
+                        Text("Save")
                     }
                     .font(.system(size: 12, weight: .medium))
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(apiKey.isEmpty || isVerifying)
+                .disabled(apiKey.isEmpty)
             }
             
-            if verificationStatus == .failure {
-                if let error = verificationError {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundColor(MonochromeStyle.secondaryText)
-                } else {
-                    Text("Verification failed")
-                        .font(.caption)
-                        .foregroundColor(MonochromeStyle.secondaryText)
-                }
-            } else if verificationStatus == .success {
-                Text(successMessage)
+            if isKeySaved {
+                Text("API key saved.")
                     .font(.caption)
                     .foregroundColor(MonochromeStyle.primaryText)
             }
@@ -251,16 +216,15 @@ struct CloudModelCardView: View {
     private func loadSavedAPIKey() {
         if let savedKey = APIKeyManager.shared.getAPIKey(forProvider: providerKey) {
             apiKey = savedKey
-            verificationStatus = .success
+            isKeySaved = true
         }
     }
     
-    private func saveOrVerifyAPIKey() {
+    private func saveAPIKey() {
         guard !apiKey.isEmpty else { return }
 
         APIKeyManager.shared.saveAPIKey(apiKey, forProvider: providerKey)
-        verificationStatus = .success
-        verificationError = nil
+        isKeySaved = true
         isConfiguredState = true
 
         withAnimation(.easeInOut(duration: 0.3)) {
@@ -271,8 +235,7 @@ struct CloudModelCardView: View {
     private func clearAPIKey() {
         APIKeyManager.shared.deleteAPIKey(forProvider: providerKey)
         apiKey = ""
-        verificationStatus = .none
-        verificationError = nil
+        isKeySaved = false
         isConfiguredState = false
 
         // If this model is currently the default, clear it

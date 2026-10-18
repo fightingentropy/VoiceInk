@@ -8,7 +8,6 @@ final class AudioProcessor: @unchecked Sendable {
     struct AudioFormat {
         static let targetSampleRate: Double = 16000.0
         static let targetChannels: UInt32 = 1
-        static let targetBitDepth: UInt32 = 16
     }
     
     enum AudioProcessingError: LocalizedError {

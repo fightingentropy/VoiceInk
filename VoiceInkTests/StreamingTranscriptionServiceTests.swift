@@ -204,28 +204,6 @@ struct StreamingTranscriptionServiceTests {
     }
 
     @Test
-    func cumulativeProviderSnapshotsReplaceEarlierLiveText() async throws {
-        let provider = FakeStreamingProvider(committedSegments: [])
-        let updates = TranscriptUpdateRecorder()
-        let service = StreamingTranscriptionService(
-            onPartialTranscript: { updates.record($0) },
-            providerFactory: { _ in provider }
-        )
-
-        try await service.startStreaming(model: model)
-        provider.emitPartialSnapshot("These words came first")
-        try await waitUntil { updates.last == "These words came first" }
-
-        provider.emitCommittedSnapshot("These words came first")
-        provider.emitPartialSnapshot("These words came first and these are the last few words")
-        try await waitUntil {
-            updates.last == "These words came first and these are the last few words"
-        }
-
-        service.cancel()
-    }
-
-    @Test
     func finalTranscriptUsesTheAuthoritativeProviderSnapshot() async throws {
         let provider = FakeStreamingProvider(committedSegments: [])
         let updates = TranscriptUpdateRecorder()
@@ -267,11 +245,8 @@ struct StreamingTranscriptionServiceTests {
     }
 
     @Test
-    func providerFinalizationSignalSkipsTrailingQuietPeriod() async throws {
-        let provider = FakeStreamingProvider(
-            committedSegments: ["ready"],
-            finalizationMode: .providerSignal
-        )
+    func providerFinalizationSignalReturnsPromptly() async throws {
+        let provider = FakeStreamingProvider(committedSegments: ["ready"])
         let service = StreamingTranscriptionService(providerFactory: { _ in provider })
 
         try await service.startStreaming(model: model)
@@ -287,7 +262,6 @@ struct StreamingTranscriptionServiceTests {
     func providerFinalizationSignalWaitsForDefinitiveCompletion() async throws {
         let provider = FakeStreamingProvider(
             committedSegments: ["ready"],
-            finalizationMode: .providerSignal,
             finalizationSignalDelayNanoseconds: 150_000_000
         )
         let service = StreamingTranscriptionService(providerFactory: { _ in provider })
@@ -306,7 +280,6 @@ struct StreamingTranscriptionServiceTests {
     func finalizationReplacesAnIncompleteLivePartialWithTheTrailingWord() async throws {
         let provider = FakeStreamingProvider(
             committedSegments: [],
-            finalizationMode: .providerSignal,
             finalizationSignalDelayNanoseconds: 150_000_000
         )
         let updates = TranscriptUpdateRecorder()
@@ -316,7 +289,7 @@ struct StreamingTranscriptionServiceTests {
         )
 
         try await service.startStreaming(model: model)
-        provider.emitPartialSnapshot("The brown fox is coming along the")
+        provider.emitPartial("The brown fox is coming along the")
         try await waitUntil { updates.last == "The brown fox is coming along the" }
 
         let finalization = Task { try await service.stopAndGetFinalText() }
@@ -447,7 +420,10 @@ struct StreamingTranscriptionServiceTests {
 
     @Test
     func cancellationDuringFinalFlushStopsPromptlyAndDoesNotPoisonRestart() async throws {
-        let flushing = FakeStreamingProvider(committedSegments: ["pending"])
+        let flushing = FakeStreamingProvider(
+            committedSegments: ["pending"],
+            finalizationSignalDelayNanoseconds: 2_000_000_000
+        )
         let restarted = FakeStreamingProvider(committedSegments: ["restarted"])
         let providers = ProviderQueue([flushing, restarted])
         let service = StreamingTranscriptionService(providerFactory: { _ in
@@ -463,7 +439,7 @@ struct StreamingTranscriptionServiceTests {
 
         do {
             _ = try await finalization.value
-            Issue.record("Expected cancellation during the final quiet period")
+            Issue.record("Expected cancellation while waiting for the provider's final signal")
         } catch {
             #expect(error is CancellationError)
         }
@@ -516,7 +492,6 @@ private actor FakeStreamingProvider: StreamingTranscriptionProvider {
     private var sendAttempts = 0
     private var commits = 0
 
-    nonisolated let finalizationMode: StreamingFinalizationMode
     nonisolated let transcriptionEvents: AsyncStream<StreamingTranscriptionEvent>
 
     init(
@@ -524,7 +499,6 @@ private actor FakeStreamingProvider: StreamingTranscriptionProvider {
         delayBetweenSegmentsNanoseconds: UInt64 = 0,
         sendError: StreamingTranscriptionError? = nil,
         sendDelayNanoseconds: UInt64 = 0,
-        finalizationMode: StreamingFinalizationMode = .trailingQuietPeriod,
         finalizationSignalDelayNanoseconds: UInt64 = 0
     ) {
         (transcriptionEvents, continuation) = AsyncStream.makeStream(
@@ -534,7 +508,6 @@ private actor FakeStreamingProvider: StreamingTranscriptionProvider {
         self.delayBetweenSegmentsNanoseconds = delayBetweenSegmentsNanoseconds
         self.sendError = sendError
         self.sendDelayNanoseconds = sendDelayNanoseconds
-        self.finalizationMode = finalizationMode
         self.finalizationSignalDelayNanoseconds = finalizationSignalDelayNanoseconds
     }
 
@@ -578,16 +551,14 @@ private actor FakeStreamingProvider: StreamingTranscriptionProvider {
             continuation.yield(.committed(text: segment))
         }
 
-        if finalizationMode == .providerSignal {
-            let continuation = continuation
-            let delay = finalizationSignalDelayNanoseconds
-            if delay == 0 {
+        let continuation = continuation
+        let delay = finalizationSignalDelayNanoseconds
+        if delay == 0 {
+            continuation.yield(.finalized)
+        } else {
+            Task {
+                try? await Task.sleep(nanoseconds: delay)
                 continuation.yield(.finalized)
-            } else {
-                Task {
-                    try? await Task.sleep(nanoseconds: delay)
-                    continuation.yield(.finalized)
-                }
             }
         }
     }
@@ -608,10 +579,6 @@ private actor FakeStreamingProvider: StreamingTranscriptionProvider {
 
     nonisolated func emitCommitted(_ text: String) {
         continuation.yield(.committed(text: text))
-    }
-
-    nonisolated func emitPartialSnapshot(_ text: String) {
-        continuation.yield(.partialSnapshot(text: text))
     }
 
     nonisolated func emitCommittedSnapshot(_ text: String) {

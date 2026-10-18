@@ -25,13 +25,6 @@ enum AppDefaults {
             "ConvertLiteralDictationTokens": true,
             "SelectedLanguage": "en",
             "AppendTrailingSpace": true,
-            "RecorderType": "mini",
-
-            // Cleanup
-            "IsTranscriptionCleanupEnabled": false,
-            "TranscriptionRetentionMinutes": 1440,
-            "IsAudioCleanupEnabled": false,
-            "AudioRetentionPeriod": 7,
 
             // Model
             "PrewarmModelOnWake": false,
@@ -61,7 +54,13 @@ enum AppDefaults {
             "PasteLiveTranscriptImmediately",
             "RecorderType",
             "LocalVoxtralModelName",
-            "CurrentModel"
+            "CurrentModel",
+            "IsTranscriptionCleanupEnabled",
+            "TranscriptionRetentionMinutes",
+            "IsAudioCleanupEnabled",
+            "AudioRetentionPeriod",
+            "HasMigratedDictionaryToSwiftData_v2",
+            "APIKeyMigrationToKeychainCompleted_v2"
         ]
 
         for key in keys {

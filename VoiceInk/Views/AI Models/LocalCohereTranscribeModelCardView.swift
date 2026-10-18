@@ -85,7 +85,7 @@ struct LocalCohereTranscribeModelCardView: View {
                     .padding(.bottom, 16)
             }
         }
-        .background(CardBackground(isSelected: isCurrent, useAccentGradientWhenSelected: isCurrent))
+        .background(CardBackground(isSelected: isCurrent))
     }
 
     private var headerSection: some View {

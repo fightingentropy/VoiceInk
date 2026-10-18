@@ -74,10 +74,6 @@ struct ContentView: View {
             switch destination {
             case "Settings":
                 selectedView = .settings
-            case "AI Models":
-                selectedView = .models
-            case "Permissions":
-                selectedView = .permissions
             case "Transcribe Audio":
                 selectedView = .transcribeAudio
             default:

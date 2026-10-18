@@ -16,7 +16,7 @@ private func audioDevicePropertyListener(
 
     let manager = Unmanaged<AudioDeviceManager>.fromOpaque(userData).takeUnretainedValue()
     DispatchQueue.main.async {
-        manager.handleDeviceListChange()
+        manager.scheduleDeviceListChange()
     }
     return noErr
 }
@@ -41,6 +41,15 @@ final class AudioDeviceManager: ObservableObject, @unchecked Sendable {
     @Published var prioritizedDevices: [PrioritizedDevice] = []
 
     var isRecordingActive: Bool = false
+
+    /// Device queries are IPC calls into the audio server that can stall on
+    /// Bluetooth or aggregate devices, so they run here instead of on the main
+    /// thread. Serial, so results reach the main thread in order.
+    private let enumerationQueue = DispatchQueue(
+        label: "com.fightingentropy.voiceink.audio-devices",
+        qos: .userInitiated
+    )
+    private var pendingDeviceListChange: DispatchWorkItem?
 
     static let shared = AudioDeviceManager()
 
@@ -150,6 +159,12 @@ final class AudioDeviceManager: ObservableObject, @unchecked Sendable {
     }
     
     func loadAvailableDevices(completion: (@Sendable () -> Void)? = nil) {
+        enumerationQueue.async { [weak self] in
+            self?.enumerateInputDevices(completion: completion)
+        }
+    }
+
+    private func enumerateInputDevices(completion: (@Sendable () -> Void)?) {
         var propertySize: UInt32 = 0
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices,
@@ -199,9 +214,11 @@ final class AudioDeviceManager: ObservableObject, @unchecked Sendable {
         }
         
         let devices = deviceIDs.compactMap { deviceID -> (id: AudioDeviceID, uid: String, name: String)? in
-            guard let name = getDeviceName(deviceID: deviceID),
-                  let uid = getDeviceUID(deviceID: deviceID),
-                  isValidInputDevice(deviceID: deviceID) else {
+            // Check for input channels first so output-only devices skip the
+            // name and UID queries.
+            guard isValidInputDevice(deviceID: deviceID),
+                  let name = getDeviceName(deviceID: deviceID),
+                  let uid = getDeviceUID(deviceID: deviceID) else {
                 return nil
             }
             return (id: deviceID, uid: uid, name: name)
@@ -416,7 +433,18 @@ final class AudioDeviceManager: ObservableObject, @unchecked Sendable {
         }
     }
     
-    fileprivate func handleDeviceListChange() {
+    /// CoreAudio posts a burst of device-list notifications while a device
+    /// connects; enumerate once the burst settles instead of once per post.
+    fileprivate func scheduleDeviceListChange() {
+        pendingDeviceListChange?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.handleDeviceListChange()
+        }
+        pendingDeviceListChange = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: workItem)
+    }
+
+    private func handleDeviceListChange() {
         logger.notice("🎙️ Device list change detected")
 
         loadAvailableDevices { [weak self] in

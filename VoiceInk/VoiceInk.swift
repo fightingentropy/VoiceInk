@@ -35,11 +35,6 @@ struct VoiceInkApp: App {
         AppDefaults.registerDefaults()
 
         let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "Initialization")
-        do {
-            try AppStoragePaths.migrateLegacyApplicationSupportIfNeeded()
-        } catch {
-            logger.error("❌ Failed to migrate legacy application support data: \(error.localizedDescription, privacy: .public)")
-        }
         let schema = Schema([
             Transcription.self,
             WordReplacement.self
@@ -294,9 +289,6 @@ struct VoiceInkApp: App {
                             NSApplication.shared.terminate(nil)
                             return
                         }
-
-                        // Migrate dictionary data from UserDefaults to SwiftData (one-time operation)
-                        DictionaryMigrationService.shared.migrateIfNeeded(context: container.mainContext)
 
                         // Process any pending open-file request now that the main ContentView is ready.
                         if let pendingURL = appDelegate.pendingOpenFileURL {

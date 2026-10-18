@@ -62,7 +62,6 @@ struct VoiceInkTests {
 
     @Test func dismissIntentRoutesThroughRecorderCancellation() {
         #expect(DismissMiniRecorderIntent.cancellationNotification == .cancelMiniRecorder)
-        #expect(DismissMiniRecorderIntent.cancellationNotification != .dismissMiniRecorder)
     }
 
 }

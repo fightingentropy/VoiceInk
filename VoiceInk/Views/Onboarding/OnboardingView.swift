@@ -120,8 +120,6 @@ struct TypewriterRoles: View {
     @State private var displayedText = ""
     @State private var currentIndex = 0
     @State private var showCursor = true
-    @State private var isTyping = false
-    @State private var isDeleting = false
     
     // Animation timing
     private let typingSpeed = 0.05  // Time between each character
@@ -179,14 +177,12 @@ struct TypewriterRoles: View {
     private func startTypingAnimation() {
         guard currentIndex < roles.count else { return }
         let targetText = roles[currentIndex]
-        isTyping = true
         
         // Type out the text
         var charIndex = 0
         func typeNextCharacter() {
             guard charIndex < targetText.count else {
                 // Typing complete, pause then delete
-                isTyping = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + pauseDuration) {
                     startDeletingAnimation()
                 }
@@ -207,11 +203,9 @@ struct TypewriterRoles: View {
     }
     
     private func startDeletingAnimation() {
-        isDeleting = true
         
         func deleteNextCharacter() {
             guard !displayedText.isEmpty else {
-                isDeleting = false
                 currentIndex = (currentIndex + 1) % roles.count
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                     startTypingAnimation()

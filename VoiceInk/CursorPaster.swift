@@ -135,16 +135,4 @@ class CursorPaster {
             return nil
         }
     }
-
-    // MARK: - Enter key
-
-    // Simulate pressing the Return/Enter key.
-    static func pressEnter() {
-        guard AXIsProcessTrusted() else { return }
-        let source = CGEventSource(stateID: .privateState)
-        let enterDown = CGEvent(keyboardEventSource: source, virtualKey: 0x24, keyDown: true)
-        let enterUp   = CGEvent(keyboardEventSource: source, virtualKey: 0x24, keyDown: false)
-        enterDown?.post(tap: .cghidEventTap)
-        enterUp?.post(tap: .cghidEventTap)
-    }
 }

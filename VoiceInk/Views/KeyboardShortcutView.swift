@@ -3,7 +3,6 @@ import KeyboardShortcuts
 
 struct KeyboardShortcutView: View {
     let shortcut: KeyboardShortcuts.Shortcut?
-    @Environment(\.colorScheme) private var colorScheme
     
     var body: some View {
         if let shortcut = shortcut {

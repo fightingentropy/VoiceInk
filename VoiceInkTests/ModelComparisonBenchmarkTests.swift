@@ -25,7 +25,7 @@ struct ModelComparisonBenchmarkTests {
 
         let clock = ContinuousClock()
         let warmupStart = clock.now
-        _ = try await runtime.warmupModel(modelReference: modelReference, language: "en")
+        try await runtime.warmupModel(modelReference: modelReference, language: "en")
         let warmupAudio = try CohereNativeFeatureExtractor.loadAudioFile(
             URL(fileURLWithPath: first.audioPath), sampleRate: 16_000
         )

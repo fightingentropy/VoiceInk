@@ -10,7 +10,6 @@ enum StreamingState {
     case committing
     case done
     case failed
-    case cancelled
 }
 
 /// A one-shot audio pipe. Each streaming session gets a fresh instance so a closed
@@ -133,7 +132,6 @@ final class StreamingTranscriptionService: NSObject {
     private var eventConsumerTask: Task<Void, Never>?
     private var state: StreamingState = .idle
     private var committedSegments: [String] = []
-    private var committedRevision = 0
     private var currentPartialTranscript = ""
     private var providerDidFinalize = false
     private var streamingFailure: Error?
@@ -190,7 +188,6 @@ final class StreamingTranscriptionService: NSObject {
         self.provider = provider
         streamingFailure = nil
         committedSegments = []
-        committedRevision = 0
         currentPartialTranscript = ""
         providerDidFinalize = false
         state = .connecting
@@ -252,12 +249,8 @@ final class StreamingTranscriptionService: NSObject {
                 throw StreamingTranscriptionError.audioBufferOverflow
             }
 
-            let finalizationMode = provider.finalizationMode
             try await provider.commit()
-            let finalText = try await waitForFinalCommit(
-                sessionID: sessionID,
-                mode: finalizationMode
-            )
+            let finalText = try await waitForFinalCommit(sessionID: sessionID)
             state = .done
             await cleanupStreaming(sessionID: sessionID, finalState: .idle)
             return finalText
@@ -283,7 +276,6 @@ final class StreamingTranscriptionService: NSObject {
         audioPipe = nil
         streamingFailure = nil
         committedSegments = []
-        committedRevision = 0
         currentPartialTranscript = ""
         providerDidFinalize = false
         state = .idle
@@ -384,7 +376,6 @@ final class StreamingTranscriptionService: NSObject {
                     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !trimmed.isEmpty {
                         self.committedSegments.append(trimmed)
-                        self.committedRevision += 1
                         self.currentPartialTranscript = ""
                         if self.state == .streaming {
                             self.onPartialTranscript?(
@@ -399,7 +390,6 @@ final class StreamingTranscriptionService: NSObject {
                     // A snapshot is authoritative even when it is empty: an
                     // empty final result must clear speculative earlier text.
                     self.committedSegments = snapshot.isEmpty ? [] : [snapshot]
-                    self.committedRevision += 1
                     self.currentPartialTranscript = ""
                     if self.state == .streaming {
                         self.onPartialTranscript?(snapshot)
@@ -412,13 +402,6 @@ final class StreamingTranscriptionService: NSObject {
                                 committedSegments: self.committedSegments,
                                 partial: self.currentPartialTranscript
                             )
-                        )
-                    }
-                case .partialSnapshot(let text):
-                    if self.state == .streaming {
-                        self.currentPartialTranscript = text
-                        self.onPartialTranscript?(
-                            StreamingTranscriptComposer.compose(snapshot: text)
                         )
                     }
                 case .finalized:
@@ -439,22 +422,12 @@ final class StreamingTranscriptionService: NSObject {
         logger.error("Streaming session failed: \(error.localizedDescription, privacy: .public)")
     }
 
-    /// Waits for the provider's definitive completion signal when available.
-    /// Providers without one retain the bounded quiet-period fallback so trailing
-    /// transcript segments are never cut off.
-    private func waitForFinalCommit(
-        sessionID: UUID,
-        mode: StreamingFinalizationMode
-    ) async throws -> String {
+    /// Waits, up to a 10-second deadline, for the provider's `.finalized`
+    /// signal so trailing transcript segments are never cut off.
+    private func waitForFinalCommit(sessionID: UUID) async throws -> String {
         let deadline = Date().addingTimeInterval(10)
-        var observedRevision = committedRevision
-        var lastChange = Date()
-        let pollIntervalNanoseconds: UInt64 = switch mode {
-        case .providerSignal: 5_000_000
-        case .trailingQuietPeriod: 50_000_000
-        }
 
-        finalizationLoop: while Date() < deadline {
+        while Date() < deadline {
             try Task.checkCancellation()
             guard activeSessionID == sessionID else {
                 throw CancellationError()
@@ -464,23 +437,11 @@ final class StreamingTranscriptionService: NSObject {
                 throw streamingFailure
             }
 
-            if committedRevision != observedRevision {
-                observedRevision = committedRevision
-                lastChange = Date()
+            if providerDidFinalize {
+                break
             }
 
-            switch mode {
-            case .providerSignal:
-                if providerDidFinalize {
-                    break finalizationLoop
-                }
-            case .trailingQuietPeriod:
-                if observedRevision > 0, Date().timeIntervalSince(lastChange) >= 0.35 {
-                    break finalizationLoop
-                }
-            }
-
-            try await Task.sleep(nanoseconds: pollIntervalNanoseconds)
+            try await Task.sleep(nanoseconds: 5_000_000)
         }
 
         if committedSegments.isEmpty {
@@ -501,7 +462,6 @@ final class StreamingTranscriptionService: NSObject {
         audioPipe = nil
         streamingFailure = nil
         committedSegments = []
-        committedRevision = 0
         currentPartialTranscript = ""
         providerDidFinalize = false
 

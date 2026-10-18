@@ -56,7 +56,6 @@ class HotkeyManager: ObservableObject {
     // Debounce for Fn key
     private var fnDebounceTask: Task<Void, Never>?
     private var pendingFnKeyState: Bool? = nil
-    private var pendingFnEventTime: TimeInterval? = nil
 
     // Keyboard shortcut state tracking
     private var shortcutKeyPressEventTime: TimeInterval?
@@ -230,7 +229,6 @@ class HotkeyManager: ObservableObject {
         case .fn:
             isKeyPressed = flags.contains(.function)
             pendingFnKeyState = isKeyPressed
-            pendingFnEventTime = eventTime
             fnDebounceTask?.cancel()
             fnDebounceTask = Task { [pendingState = isKeyPressed, pendingTime = eventTime] in
                 try? await Task.sleep(nanoseconds: 75_000_000) // 75ms
@@ -337,13 +335,6 @@ class HotkeyManager: ObservableObject {
         let isHotkey1Configured = (selectedHotkey1 == .custom) ? (KeyboardShortcuts.getShortcut(for: .toggleMiniRecorder) != nil) : true
         let isHotkey2Configured = (selectedHotkey2 == .custom) ? (KeyboardShortcuts.getShortcut(for: .toggleMiniRecorder2) != nil) : true
         return isHotkey1Configured && isHotkey2Configured
-    }
-    
-    func updateShortcutStatus() {
-        // Called when a custom shortcut changes
-        if selectedHotkey1 == .custom || selectedHotkey2 == .custom {
-            setupHotkeyMonitoring()
-        }
     }
     
     deinit {

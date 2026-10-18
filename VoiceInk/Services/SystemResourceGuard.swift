@@ -52,7 +52,6 @@ enum SystemResourceGuard {
     struct Advisory: Sendable {
         let severity: ThermalSeverity
         let lowPowerMode: Bool
-        let shouldWarn: Bool
         let recommendedFallback: Bool
         let message: String?
 
@@ -88,7 +87,6 @@ enum SystemResourceGuard {
             fallbackThreshold = .serious
         }
 
-        let shouldWarn = severity >= warnThreshold || lowPowerMode
         let recommendedFallback = severity >= fallbackThreshold
 
         let message: String?
@@ -105,7 +103,6 @@ enum SystemResourceGuard {
         return Advisory(
             severity: severity,
             lowPowerMode: lowPowerMode,
-            shouldWarn: shouldWarn,
             recommendedFallback: recommendedFallback,
             message: message
         )

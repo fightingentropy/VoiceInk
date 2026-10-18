@@ -4,11 +4,7 @@ import KeyboardShortcuts
 struct OnboardingTutorialView: View {
     @Binding var hasCompletedOnboarding: Bool
     @EnvironmentObject private var hotkeyManager: HotkeyManager
-    @State private var scale: CGFloat = 0.8
-    @State private var opacity: CGFloat = 0
     @State private var transcribedText: String = ""
-    @State private var isTextFieldFocused: Bool = false
-    @State private var showingShortcutHint: Bool = true
     @FocusState private var isFocused: Bool
     
     var body: some View {
@@ -160,7 +156,6 @@ struct OnboardingTutorialView: View {
             }
         }
         .onAppear {
-            animateIn()
             isFocused = true
         }
     }
@@ -191,13 +186,6 @@ struct OnboardingTutorialView: View {
                 .font(.system(size: 18, weight: .medium, design: .rounded))
                 .foregroundColor(.white.opacity(0.9))
                 .lineSpacing(4)
-        }
-    }
-    
-    private func animateIn() {
-        withAnimation(.spring(response: 0.6, dampingFraction: 0.7)) {
-            scale = 1
-            opacity = 1
         }
     }
 } 

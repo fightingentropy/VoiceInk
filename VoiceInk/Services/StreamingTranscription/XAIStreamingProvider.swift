@@ -7,7 +7,6 @@ actor XAIStreamingProvider: StreamingTranscriptionProvider {
     private var isAwaitingFinalization = false
     private nonisolated let eventsContinuation: AsyncStream<StreamingTranscriptionEvent>.Continuation
 
-    nonisolated let finalizationMode: StreamingFinalizationMode = .providerSignal
     nonisolated let transcriptionEvents: AsyncStream<StreamingTranscriptionEvent>
 
     init() {
@@ -46,7 +45,7 @@ actor XAIStreamingProvider: StreamingTranscriptionProvider {
             task.cancel(with: .goingAway, reason: nil)
             webSocketTask = nil
             isConnected = false
-            throw mapConnectionError(error)
+            throw StreamingWebSocket.mapConnectionError(error)
         }
     }
 
@@ -120,26 +119,11 @@ actor XAIStreamingProvider: StreamingTranscriptionProvider {
     }
 
     private func waitForSessionStarted(on task: URLSessionWebSocketTask) async throws {
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { [weak self] in
-                guard let self else {
-                    throw StreamingTranscriptionError.connectionFailed("Streaming provider was released")
-                }
-                try await self.receiveUntilSessionStarted(from: task)
+        try await StreamingWebSocket.withHandshakeTimeout { [weak self] in
+            guard let self else {
+                throw StreamingTranscriptionError.connectionFailed("Streaming provider was released")
             }
-
-            group.addTask {
-                try await Task.sleep(nanoseconds: 10_000_000_000)
-                throw StreamingTranscriptionError.timeout
-            }
-
-            do {
-                try await group.next()
-                group.cancelAll()
-            } catch {
-                group.cancelAll()
-                throw error
-            }
+            try await self.receiveUntilSessionStarted(from: task)
         }
     }
 
@@ -172,7 +156,7 @@ actor XAIStreamingProvider: StreamingTranscriptionProvider {
                 handleEvent(event)
             } catch {
                 if !Task.isCancelled {
-                    eventsContinuation.yield(.error(mapConnectionError(error)))
+                    eventsContinuation.yield(.error(StreamingWebSocket.mapConnectionError(error)))
                 }
                 break
             }
@@ -208,37 +192,7 @@ actor XAIStreamingProvider: StreamingTranscriptionProvider {
     }
 
     private func decodeEvent(from message: URLSessionWebSocketTask.Message) throws -> EventPayload {
-        let data: Data
-        switch message {
-        case .data(let payload):
-            data = payload
-        case .string(let string):
-            guard let encoded = string.data(using: .utf8) else {
-                throw StreamingTranscriptionError.connectionFailed("Invalid xAI text frame")
-            }
-            data = encoded
-        @unknown default:
-            throw StreamingTranscriptionError.connectionFailed("Unsupported xAI WebSocket frame")
-        }
-
-        do {
-            return try JSONDecoder().decode(EventPayload.self, from: data)
-        } catch {
-            throw StreamingTranscriptionError.connectionFailed("Invalid xAI streaming response")
-        }
-    }
-
-    private func mapConnectionError(_ error: Error) -> Error {
-        if let streamingError = error as? StreamingTranscriptionError {
-            return streamingError
-        }
-
-        let nsError = error as NSError
-        if nsError.domain == NSURLErrorDomain {
-            return StreamingTranscriptionError.connectionFailed(nsError.localizedDescription)
-        }
-
-        return error
+        try StreamingWebSocket.decodeEvent(EventPayload.self, from: message, providerName: "xAI")
     }
 
     private struct EventPayload: Decodable {

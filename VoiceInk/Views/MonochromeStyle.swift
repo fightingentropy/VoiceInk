@@ -4,14 +4,12 @@ enum MonochromeStyle {
     // Semantic colors keep the monochrome identity while inheriting native
     // vibrancy, contrast, and inactive-window behavior from AppKit.
     static let canvas = Color(nsColor: .windowBackgroundColor)
-    static let sidebar = Color(nsColor: .underPageBackgroundColor)
     static let subtleFill = Color.primary.opacity(0.045)
     static let raisedFill = Color.primary.opacity(0.075)
     static let selectedFill = Color.primary.opacity(0.12)
     static let hairline = Color.primary.opacity(0.10)
     static let primaryText = Color.primary
     static let secondaryText = Color.secondary
-    static let dimText = Color(nsColor: .tertiaryLabelColor)
 }
 
 extension View {
@@ -96,28 +94,5 @@ struct MonochromeSettingsSection<Content: View>: View {
             }
             .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
         }
-    }
-}
-
-struct MonochromeToggleRow<Label: View>: View {
-    @Binding var isOn: Bool
-    @ViewBuilder let label: () -> Label
-
-    var body: some View {
-        HStack(spacing: 12) {
-            label()
-                .font(.system(size: 13, weight: .regular, design: .rounded))
-                .fontWidth(.condensed)
-                .foregroundStyle(MonochromeStyle.primaryText)
-
-            Spacer(minLength: 16)
-
-            Toggle("", isOn: $isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .tint(.accentColor)
-        }
-        .frame(minHeight: 44)
     }
 }

@@ -149,12 +149,6 @@ class RecorderUIManager: ObservableObject {
         )
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(handleDismissMiniRecorder),
-            name: .dismissMiniRecorder,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
             selector: #selector(handleCancelMiniRecorder),
             name: .cancelMiniRecorder,
             object: nil
@@ -165,15 +159,6 @@ class RecorderUIManager: ObservableObject {
         logger.notice("handleToggleMiniRecorder: .toggleMiniRecorder notification received")
         Task {
             await toggleMiniRecorder()
-        }
-    }
-
-    @objc public func handleDismissMiniRecorder() {
-        logger.notice("handleDismissMiniRecorder: .dismissMiniRecorder notification received")
-        Task {
-            // A user-facing dismiss request is cancellation, even for legacy
-            // callers still posting the older notification name.
-            await cancelRecording()
         }
     }
 

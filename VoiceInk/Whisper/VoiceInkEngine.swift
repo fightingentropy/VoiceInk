@@ -58,7 +58,6 @@ class VoiceInkEngine: NSObject, ObservableObject {
 
         super.init()
 
-        setupNotifications()
         prepareRecordingsDirectory()
     }
 
@@ -93,7 +92,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
 
             if let recordedFile {
                 if !shouldCancelRecording {
-                    await runPipeline(audioURL: recordedFile, recordedAt: Date())
+                    await runPipeline(audioURL: recordedFile)
                 } else {
                     cancelTranscriptionSessions()
                     discardRecordedFile()
@@ -137,182 +136,172 @@ class VoiceInkEngine: NSObject, ObservableObject {
             idleUnloadTask?.cancel()
             idleUnloadTask = nil
 
-            requestRecordPermission { [self] granted in
-                if granted {
-                    Task {
-                        do {
-                            guard self.activityGeneration == startupGeneration,
-                                  !self.shouldCancelRecording,
-                                  self.recorderUIManager?.isMiniRecorderVisible ?? false else {
-                                return
-                            }
+            Task { [self] in
+                do {
+                    guard self.activityGeneration == startupGeneration,
+                          !self.shouldCancelRecording,
+                          self.recorderUIManager?.isMiniRecorderVisible ?? false else {
+                        return
+                    }
 
-                            if self.recordedFile != nil {
-                                self.discardRecordedFile()
-                                guard self.recordedFile == nil else {
-                                    throw VoiceInkEngineError.transcriptionFailed
-                                }
-                            }
-
-                            let fileName = "\(UUID().uuidString).wav"
-                            let permanentURL = self.recordingsDirectory.appendingPathComponent(fileName)
-                            self.recordedFile = permanentURL
-
-                            guard let model = self.transcriptionModelManager.currentTranscriptionModel else {
-                                throw VoiceInkEngineError.transcriptionFailed
-                            }
-
-                            let session = try self.serviceRegistry.createSession(
-                                for: model,
-                                onPartialTranscript: { [weak self] partial in
-                                    Task { @MainActor in
-                                        self?.partialTranscript = partial
-                                    }
-                                }
-                            )
-                            self.currentSession = session
-
-                            let startupForwarder = BufferedPCMChunkForwarder(
-                                capacityBytes: BoundedPCMChunkBuffer.defaultCapacityBytes,
-                                logger: self.logger,
-                                label: "Streaming startup"
-                            )
-                            let sessionIdentity = ObjectIdentifier(session as AnyObject)
-                            let prepareTask = Task<(@Sendable (Data) -> Void)?, Never> {
-                                do {
-                                    return try await session.prepare(model: model)
-                                } catch {
-                                    await MainActor.run {
-                                        self.logger.error("❌ Session preparation failed: \(error.localizedDescription, privacy: .public)")
-                                    }
-                                    return nil
-                                }
-                            }
-
-                            self.recorder.onAudioChunk = { data in
-                                startupForwarder.send(data)
-                            }
-
-                            self.recordingStartupGeneration = startupGeneration
-                            // The URL still identifies this recording; the WAV itself is
-                            // only written when the session might read it (e.g. a
-                            // cloud fallback). Cohere works from the streamed PCM.
-                            try await self.recorder.startRecording(
-                                toOutputFile: session.needsRecordedAudioFile ? permanentURL : nil
-                            )
-                            if self.recordingStartupGeneration == startupGeneration {
-                                self.recordingStartupGeneration = nil
-                            }
-
-                            let isCurrentSession = self.currentSession.map {
-                                ObjectIdentifier($0 as AnyObject) == sessionIdentity
-                            } ?? false
-
-                            guard self.activityGeneration == startupGeneration,
-                                  self.recordedFile == permanentURL,
-                                  isCurrentSession,
-                                  self.recorderUIManager?.isMiniRecorderVisible ?? false,
-                                  !self.shouldCancelRecording else {
-                                session.cancel()
-                                prepareTask.cancel()
-                                startupForwarder.finish()
-                                if isCurrentSession {
-                                    self.currentSession = nil
-                                }
-
-                                if self.activityGeneration == startupGeneration {
-                                    await self.recorder.stopRecording()
-                                    if self.recordedFile == permanentURL {
-                                        self.discardRecordedFile()
-                                    } else {
-                                        _ = EphemeralTranscriptionPolicy.discardRecording(at: permanentURL)
-                                    }
-                                } else {
-                                    if self.recordedFile == permanentURL {
-                                        self.recordedFile = nil
-                                    }
-                                    _ = EphemeralTranscriptionPolicy.discardRecording(at: permanentURL)
-                                }
-                                return
-                            }
-
-                            self.recordingState = .recording
-                            self.logger.notice("toggleRecord: recording started successfully, state=recording")
-
-                            Task { @MainActor [weak self] in
-                                let realCallback = await prepareTask.value
-
-                                guard let self else {
-                                    startupForwarder.finish()
-                                    session.cancel()
-                                    return
-                                }
-
-                                let isCurrentSession = self.currentSession.map {
-                                    ObjectIdentifier($0 as AnyObject) == sessionIdentity
-                                } ?? false
-
-                                guard isCurrentSession,
-                                      self.recordingState == .recording,
-                                      !self.shouldCancelRecording else {
-                                    startupForwarder.finish()
-                                    session.cancel()
-                                    return
-                                }
-
-                                if let realCallback {
-                                    startupForwarder.installConsumer(realCallback)
-                                } else {
-                                    startupForwarder.finish()
-                                    self.recorder.onAudioChunk = nil
-                                }
-                            }
-
-                            // Raise QoS to .userInitiated: this task loads / prewarms the
-                                // model while the user waits with the mini-recorder open. The
-                                // default detached priority is .utility, which lets unrelated
-                                // background work starve this out on a busy Mac.
-                            Task.detached(priority: .userInitiated) { [weak self] in
-                                guard let self else { return }
-
-                                if let cohereModel = model as? LocalCohereTranscribeModel {
-                                    try? await self.serviceRegistry.cohereTranscribeTranscriptionService.prepareModel(for: cohereModel)
-                                }
-                            }
-
-                        } catch {
-                            if self.recordingStartupGeneration == startupGeneration {
-                                self.recordingStartupGeneration = nil
-                            }
-
-                            guard self.activityGeneration == startupGeneration else {
-                                self.logger.notice("Ignoring failure from a superseded recording startup")
-                                return
-                            }
-
-                            self.logger.error("❌ Failed to start recording: \(error.localizedDescription, privacy: .public)")
-                            self.cancelTranscriptionSessions()
-                            await self.recorder.stopRecording()
-                            self.discardRecordedFile()
-                            NotificationManager.shared.showNotification(title: "Recording failed to start", type: .error)
-                            self.logger.notice("toggleRecord: calling dismissMiniRecorder from error handler")
-                            await self.recorderUIManager?.dismissMiniRecorder()
+                    if self.recordedFile != nil {
+                        self.discardRecordedFile()
+                        guard self.recordedFile == nil else {
+                            throw VoiceInkEngineError.transcriptionFailed
                         }
                     }
-                } else {
-                    logger.error("❌ Recording permission denied.")
+
+                    let fileName = "\(UUID().uuidString).wav"
+                    let permanentURL = self.recordingsDirectory.appendingPathComponent(fileName)
+                    self.recordedFile = permanentURL
+
+                    guard let model = self.transcriptionModelManager.currentTranscriptionModel else {
+                        throw VoiceInkEngineError.transcriptionFailed
+                    }
+
+                    let session = try self.serviceRegistry.createSession(
+                        for: model,
+                        onPartialTranscript: { [weak self] partial in
+                            Task { @MainActor in
+                                self?.partialTranscript = partial
+                            }
+                        }
+                    )
+                    self.currentSession = session
+
+                    let startupForwarder = BufferedPCMChunkForwarder(
+                        capacityBytes: BoundedPCMChunkBuffer.defaultCapacityBytes,
+                        logger: self.logger,
+                        label: "Streaming startup"
+                    )
+                    let sessionIdentity = ObjectIdentifier(session as AnyObject)
+                    let prepareTask = Task<(@Sendable (Data) -> Void)?, Never> {
+                        do {
+                            return try await session.prepare(model: model)
+                        } catch {
+                            await MainActor.run {
+                                self.logger.error("❌ Session preparation failed: \(error.localizedDescription, privacy: .public)")
+                            }
+                            return nil
+                        }
+                    }
+
+                    self.recorder.onAudioChunk = { data in
+                        startupForwarder.send(data)
+                    }
+
+                    self.recordingStartupGeneration = startupGeneration
+                    // The URL still identifies this recording; the WAV itself is
+                    // only written when the session might read it (e.g. a
+                    // cloud fallback). Cohere works from the streamed PCM.
+                    try await self.recorder.startRecording(
+                        toOutputFile: session.needsRecordedAudioFile ? permanentURL : nil
+                    )
+                    if self.recordingStartupGeneration == startupGeneration {
+                        self.recordingStartupGeneration = nil
+                    }
+
+                    let isCurrentSession = self.currentSession.map {
+                        ObjectIdentifier($0 as AnyObject) == sessionIdentity
+                    } ?? false
+
+                    guard self.activityGeneration == startupGeneration,
+                          self.recordedFile == permanentURL,
+                          isCurrentSession,
+                          self.recorderUIManager?.isMiniRecorderVisible ?? false,
+                          !self.shouldCancelRecording else {
+                        session.cancel()
+                        prepareTask.cancel()
+                        startupForwarder.finish()
+                        if isCurrentSession {
+                            self.currentSession = nil
+                        }
+
+                        if self.activityGeneration == startupGeneration {
+                            await self.recorder.stopRecording()
+                            if self.recordedFile == permanentURL {
+                                self.discardRecordedFile()
+                            } else {
+                                _ = EphemeralTranscriptionPolicy.discardRecording(at: permanentURL)
+                            }
+                        } else {
+                            if self.recordedFile == permanentURL {
+                                self.recordedFile = nil
+                            }
+                            _ = EphemeralTranscriptionPolicy.discardRecording(at: permanentURL)
+                        }
+                        return
+                    }
+
+                    self.recordingState = .recording
+                    self.logger.notice("toggleRecord: recording started successfully, state=recording")
+
+                    Task { @MainActor [weak self] in
+                        let realCallback = await prepareTask.value
+
+                        guard let self else {
+                            startupForwarder.finish()
+                            session.cancel()
+                            return
+                        }
+
+                        let isCurrentSession = self.currentSession.map {
+                            ObjectIdentifier($0 as AnyObject) == sessionIdentity
+                        } ?? false
+
+                        guard isCurrentSession,
+                              self.recordingState == .recording,
+                              !self.shouldCancelRecording else {
+                            startupForwarder.finish()
+                            session.cancel()
+                            return
+                        }
+
+                        if let realCallback {
+                            startupForwarder.installConsumer(realCallback)
+                        } else {
+                            startupForwarder.finish()
+                            self.recorder.onAudioChunk = nil
+                        }
+                    }
+
+                    // Raise QoS to .userInitiated: this task loads / prewarms the
+                        // model while the user waits with the mini-recorder open. The
+                        // default detached priority is .utility, which lets unrelated
+                        // background work starve this out on a busy Mac.
+                    Task.detached(priority: .userInitiated) { [weak self] in
+                        guard let self else { return }
+
+                        if let cohereModel = model as? LocalCohereTranscribeModel {
+                            try? await self.serviceRegistry.cohereTranscribeTranscriptionService.prepareModel(for: cohereModel)
+                        }
+                    }
+
+                } catch {
+                    if self.recordingStartupGeneration == startupGeneration {
+                        self.recordingStartupGeneration = nil
+                    }
+
+                    guard self.activityGeneration == startupGeneration else {
+                        self.logger.notice("Ignoring failure from a superseded recording startup")
+                        return
+                    }
+
+                    self.logger.error("❌ Failed to start recording: \(error.localizedDescription, privacy: .public)")
+                    self.cancelTranscriptionSessions()
+                    await self.recorder.stopRecording()
+                    self.discardRecordedFile()
+                    NotificationManager.shared.showNotification(title: "Recording failed to start", type: .error)
+                    self.logger.notice("toggleRecord: calling dismissMiniRecorder from error handler")
+                    await self.recorderUIManager?.dismissMiniRecorder()
                 }
             }
         }
     }
 
-    private func requestRecordPermission(response: @escaping (Bool) -> Void) {
-        response(true)
-    }
-
     // MARK: - Pipeline Dispatch
 
-    private func runPipeline(audioURL: URL, recordedAt: Date) async {
+    private func runPipeline(audioURL: URL) async {
         guard let model = transcriptionModelManager.currentTranscriptionModel else {
             cancelTranscriptionSessions()
             discardRecordedFile()
@@ -344,13 +333,8 @@ class VoiceInkEngine: NSObject, ObservableObject {
 
         await pipeline.run(
             audioURL: audioURL,
-            recordedAt: recordedAt,
             model: model,
             session: session,
-            onStateChange: { [weak self] state in
-                guard let self, self.activityGeneration == pipelineGeneration else { return }
-                self.recordingState = state
-            },
             shouldCancel: { [weak self] in
                 guard let self else { return true }
                 return self.shouldCancelRecording || self.activityGeneration != pipelineGeneration
@@ -500,6 +484,4 @@ class VoiceInkEngine: NSObject, ObservableObject {
 
         try await serviceRegistry.cohereTranscribeTranscriptionService.warmup(for: cohereModel)
     }
-
-    func setupNotifications() {}
 }

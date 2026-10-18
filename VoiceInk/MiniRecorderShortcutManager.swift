@@ -30,10 +30,8 @@ class MiniRecorderShortcutManager: ObservableObject {
             for await isVisible in recorderUIManager.$isMiniRecorderVisible.values {
                 if isVisible {
                     activateEscapeShortcut()
-                    activateCancelShortcut()
                 } else {
                     deactivateEscapeShortcut()
-                    deactivateCancelShortcut()
                 }
             }
         }
@@ -94,16 +92,12 @@ class MiniRecorderShortcutManager: ObservableObject {
         }
     }
 
-    private func activateCancelShortcut() {}
-
     private func deactivateEscapeShortcut() {
         KeyboardShortcuts.setShortcut(nil, for: .escapeRecorder)
         escFirstPressTime = nil
         escapeTimeoutTask?.cancel()
         escapeTimeoutTask = nil
     }
-
-    private func deactivateCancelShortcut() {}
 
     deinit {
         visibilityTask?.cancel()

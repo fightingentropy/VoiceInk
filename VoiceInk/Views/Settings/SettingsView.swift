@@ -329,7 +329,6 @@ struct ExpandableSettingsRow<Content: View>: View {
     @Binding var isEnabled: Bool
     let label: String
     var infoMessage: String? = nil
-    var infoURL: String? = nil
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -341,11 +340,7 @@ struct ExpandableSettingsRow<Content: View>: View {
                         .fontWidth(.condensed)
 
                     if let infoMessage {
-                        if let infoURL {
-                            InfoTip(infoMessage, learnMoreURL: infoURL)
-                        } else {
-                            InfoTip(infoMessage)
-                        }
+                        InfoTip(infoMessage)
                     }
                 }
                 .foregroundStyle(MonochromeStyle.primaryText)
@@ -390,14 +385,5 @@ struct ExpandableSettingsRow<Content: View>: View {
                 isExpanded = newValue
             }
         }
-    }
-}
-
-extension Text {
-    func settingsDescription() -> some View {
-        self
-            .font(.system(size: 11))
-            .foregroundStyle(MonochromeStyle.secondaryText)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }

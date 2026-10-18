@@ -72,9 +72,7 @@ struct ModelManagementView: View {
     private var languageSelectionSection: some View {
         LanguageSelectionView(
             transcriptionModelManager: transcriptionModelManager,
-            displayMode: .full,
-            whisperPrompt: whisperPrompt,
-            showsBackground: false
+            whisperPrompt: whisperPrompt
         )
     }
     

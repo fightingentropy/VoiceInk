@@ -2,7 +2,6 @@ import SwiftUI
 
 struct AudioInputSettingsView: View {
     @ObservedObject var audioDeviceManager = AudioDeviceManager.shared
-    @Environment(\.colorScheme) private var colorScheme
     
     var body: some View {
         ScrollView {

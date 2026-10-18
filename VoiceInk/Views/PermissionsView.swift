@@ -1,13 +1,11 @@
 import SwiftUI
 import AVFoundation
 import Cocoa
-import KeyboardShortcuts
 
 @MainActor
 final class PermissionManager: ObservableObject {
     @Published var audioPermissionStatus = AVCaptureDevice.authorizationStatus(for: .audio)
     @Published var isAccessibilityEnabled = false
-    @Published var isKeyboardShortcutSet = false
     
     init() {
         // Start observing system events that might indicate permission changes
@@ -39,7 +37,6 @@ final class PermissionManager: ObservableObject {
     func checkAllPermissions() {
         checkAccessibilityPermissions()
         checkAudioPermissionStatus()
-        checkKeyboardShortcut()
     }
     
     func checkAccessibilityPermissions() {
@@ -59,11 +56,7 @@ final class PermissionManager: ObservableObject {
             }
         }
     }
-    
-    func checkKeyboardShortcut() {
-        isKeyboardShortcutSet = KeyboardShortcuts.getShortcut(for: .toggleMiniRecorder) != nil
     }
-}
 
 struct PermissionCard: View {
     let icon: String
@@ -74,7 +67,6 @@ struct PermissionCard: View {
     let buttonAction: () -> Void
     let checkPermission: () -> Void
     var infoTipMessage: String?
-    var infoTipLink: String?
     @State private var isRefreshing = false
 
     var body: some View {
@@ -97,11 +89,7 @@ struct PermissionCard: View {
                         Text(title)
                             .font(.headline)
                         if let message = infoTipMessage {
-                            if let link = infoTipLink, !link.isEmpty {
-                                InfoTip(message, learnMoreURL: link)
-                            } else {
-                                InfoTip(message)
-                            }
+                            InfoTip(message)
                         }
                     }
                     Text(description)
@@ -195,7 +183,8 @@ struct PermissionsView: View {
                                 userInfo: ["destination": "Settings"]
                             )
                         },
-                        checkPermission: { permissionManager.checkKeyboardShortcut() }
+                        // Granted state follows the hotkey manager directly.
+                        checkPermission: {}
                     )
                     
                     // Audio Permission

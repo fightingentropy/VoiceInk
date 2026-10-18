@@ -17,12 +17,12 @@ final class CohereTranscribeTranscriptionService: PCMBufferTranscriptionService,
 
     func prepareModel(for model: LocalCohereTranscribeModel) async throws {
         let language = selectedLanguage(for: model)
-        _ = try await CohereNativeRuntime.shared.warmupModel(language: language)
+        try await CohereNativeRuntime.shared.warmupModel(language: language)
     }
 
     func warmup(for model: LocalCohereTranscribeModel) async throws {
         let language = selectedLanguage(for: model)
-        _ = try await CohereNativeRuntime.shared.warmupModel(language: language)
+        try await CohereNativeRuntime.shared.warmupModel(language: language)
     }
 
     /// Returns whether a loaded model was released.

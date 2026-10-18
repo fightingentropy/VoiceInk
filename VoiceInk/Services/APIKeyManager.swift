@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-/// Manages API keys using secure Keychain storage with automatic migration from UserDefaults.
+/// Manages API keys using secure Keychain storage.
 final class APIKeyManager: @unchecked Sendable {
     static let shared = APIKeyManager()
 
@@ -9,27 +9,20 @@ final class APIKeyManager: @unchecked Sendable {
     private let keychain = KeychainService.shared
     private let userDefaults = UserDefaults.standard
 
-    private let migrationCompletedKey = "APIKeyMigrationToKeychainCompleted_v2"
-
     /// Provider to Keychain identifier mapping (iOS compatible for iCloud sync).
     private static let providerToKeychainKey: [String: String] = [
         "openai": "openAIAPIKey",
         "xai": "xAIAPIKey"
     ]
 
-    /// Legacy UserDefaults to Keychain key mapping for migration.
-    private static let userDefaultsToKeychainMapping: [String: String] = [
-        "OpenAIAPIKey": "openAIAPIKey",
-        "XAIAPIKey": "xAIAPIKey",
-        "xAIAPIKey": "xAIAPIKey"
+    /// Keychain items left by providers that were removed, and plaintext
+    /// UserDefaults entries left by removed providers or pre-Keychain builds.
+    private static let retiredKeychainKeys = ["huggingFaceAccessToken", "cartesiaAPIKey"]
+    private static let retiredUserDefaultsKeys = [
+        "CartesiaAPIKey", "customCloudModels", "OpenAIAPIKey", "XAIAPIKey", "xAIAPIKey"
     ]
 
-    /// Keychain items and UserDefaults entries left by providers that were removed.
-    private static let retiredKeychainKeys = ["huggingFaceAccessToken", "cartesiaAPIKey"]
-    private static let retiredUserDefaultsKeys = ["CartesiaAPIKey", "customCloudModels"]
-
     private init() {
-        migrateFromUserDefaultsIfNeeded()
         deleteRetiredProviderKeys()
     }
 
@@ -42,8 +35,6 @@ final class APIKeyManager: @unchecked Sendable {
         let success = keychain.save(key, forKey: keyIdentifier)
         if success {
             logger.info("Saved API key for provider: \(provider, privacy: .public) with key: \(keyIdentifier, privacy: .public)")
-            // Clean up any remaining UserDefaults entries (both old and new format)
-            cleanupUserDefaultsForProvider(provider)
         }
         return success
     }
@@ -51,21 +42,10 @@ final class APIKeyManager: @unchecked Sendable {
     /// Retrieves an API key for a provider.
     func getAPIKey(forProvider provider: String) -> String? {
         let keyIdentifier = keychainIdentifier(forProvider: provider)
-
-        // First try Keychain with new identifier
-        if let key = keychain.getString(forKey: keyIdentifier), !key.isEmpty {
-            return key
+        guard let key = keychain.getString(forKey: keyIdentifier), !key.isEmpty else {
+            return nil
         }
-
-        let oldKey = oldUserDefaultsKey(forProvider: provider)
-        if let key = userDefaults.string(forKey: oldKey), !key.isEmpty {
-            logger.info("Migrating \(oldKey, privacy: .public) to Keychain")
-            keychain.save(key, forKey: keyIdentifier)
-            userDefaults.removeObject(forKey: oldKey)
-            return key
-        }
-
-        return nil
+        return key
     }
 
     /// Deletes an API key for a provider.
@@ -73,7 +53,6 @@ final class APIKeyManager: @unchecked Sendable {
     func deleteAPIKey(forProvider provider: String) -> Bool {
         let keyIdentifier = keychainIdentifier(forProvider: provider)
         let success = keychain.delete(forKey: keyIdentifier)
-        cleanupUserDefaultsForProvider(provider)
         if success {
             logger.info("Deleted API key for provider: \(provider, privacy: .public)")
         }
@@ -85,38 +64,7 @@ final class APIKeyManager: @unchecked Sendable {
         return getAPIKey(forProvider: provider) != nil
     }
 
-    // MARK: - Migration
-
-    /// Migrates API keys from UserDefaults to Keychain on first run.
-    private func migrateFromUserDefaultsIfNeeded() {
-        if userDefaults.bool(forKey: migrationCompletedKey) {
-            return
-        }
-
-        logger.info("Starting API key migration")
-        var migratedCount = 0
-        var hadFailure = false
-
-        for (oldKey, newKey) in Self.userDefaultsToKeychainMapping {
-            if let value = userDefaults.string(forKey: oldKey), !value.isEmpty {
-                if keychain.save(value, forKey: newKey) {
-                    userDefaults.removeObject(forKey: oldKey)
-                    migratedCount += 1
-                } else {
-                    logger.error("Failed to migrate \(oldKey, privacy: .public)")
-                    hadFailure = true
-                }
-            }
-        }
-
-        if hadFailure {
-            logger.error("Migration incomplete; will retry on next launch. Migrated \(migratedCount, privacy: .public) keys so far.")
-            return
-        }
-
-        userDefaults.set(true, forKey: migrationCompletedKey)
-        logger.info("Migration completed. Migrated \(migratedCount, privacy: .public) API keys.")
-    }
+    // MARK: - Retired Keys
 
     /// Deletes stored keys for providers the app no longer offers, including
     /// the per-model keys of removed custom OpenAI-compatible models.
@@ -148,22 +96,5 @@ final class APIKeyManager: @unchecked Sendable {
             return mapped
         }
         return "\(lowercased)APIKey"
-    }
-
-    /// Returns old UserDefaults key for provider (pre-Keychain format).
-    private func oldUserDefaultsKey(forProvider provider: String) -> String {
-        switch provider.lowercased() {
-        case "openai":
-            return "OpenAIAPIKey"
-        case "xai":
-            return "xAIAPIKey"
-        default:
-            return "\(provider)APIKey"
-        }
-    }
-
-    /// Cleans up UserDefaults entries for a provider.
-    private func cleanupUserDefaultsForProvider(_ provider: String) {
-        userDefaults.removeObject(forKey: oldUserDefaultsKey(forProvider: provider))
     }
 }

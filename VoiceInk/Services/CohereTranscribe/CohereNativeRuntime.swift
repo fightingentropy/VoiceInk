@@ -11,17 +11,6 @@ struct CohereNativeBootstrap: Sendable {
     let featureExtractor: CohereNativeFeatureExtractor
 }
 
-struct CohereNativeWarmupSummary: Sendable {
-    let modelDirectory: URL
-    let promptTokenCount: Int
-    let vocabularySize: Int
-    let featureShape: [Int]
-    let encoderOutputShape: [Int]
-    let decoderLogitsShape: [Int]
-    let encodedLengths: [Int]
-    let parameterCount: Int
-}
-
 enum CohereNativeGenerationStopReason: Sendable {
     case endOfText
     case noSpeech
@@ -85,41 +74,25 @@ actor CohereNativeRuntime {
         return bootstrap
     }
 
+    /// Loads the model and caches the prompt for `language`, so the next
+    /// transcription starts without a cold load.
     func warmupModel(
         modelReference: String = LocalCohereTranscribeConfiguration.nativeModelRepository,
         language: String = LocalCohereTranscribeConfiguration.fallbackLanguage,
         punctuation: Bool = true,
         autoDownload: Bool = false
-    ) async throws -> CohereNativeWarmupSummary {
-        let bootstrap = try await prepareBootstrap(
+    ) async throws {
+        _ = try await prepareBootstrap(
             modelReference: modelReference,
             language: language,
             punctuation: punctuation,
             autoDownload: autoDownload
         )
-        let preparedState = try await preparedState(
+        _ = try await preparedState(
             for: modelReference,
             language: language,
             punctuation: punctuation,
             autoDownload: autoDownload
-        )
-
-        let silenceDuration = 1
-        let silence = Array(
-            repeating: Float.zero,
-            count: bootstrap.config.audioConfiguration.sampleRate * silenceDuration
-        )
-        let features = bootstrap.featureExtractor.extractLogMelFeatures(from: silence)
-
-        return CohereNativeWarmupSummary(
-            modelDirectory: bootstrap.modelDirectory,
-            promptTokenCount: bootstrap.promptTokenIDs.count,
-            vocabularySize: bootstrap.tokenizer.vocabularySize,
-            featureShape: features.shape,
-            encoderOutputShape: preparedState.summary.outputShape,
-            decoderLogitsShape: preparedState.summary.decoderLogitsShape,
-            encodedLengths: preparedState.summary.encodedLengths,
-            parameterCount: preparedState.summary.parameterCount
         )
     }
 
@@ -224,27 +197,21 @@ actor CohereNativeRuntime {
         var stopReason: CohereNativeGenerationStopReason = .maxNewTokens
         let decoderCache = preparedState.decoderCache
         decoderCache.resetForTranscription()
-        var currentLogits: MLXArray?
 
+        // Each step evaluates the logits and their argmax in one graph, so
+        // reading the next token adds no second GPU round trip.
         let promptLength = promptTokenIDs.count
-        currentLogits = preparedState.model.prefill(
+        var nextToken = Self.greedyNextToken(from: preparedState.model.prefill(
             inputIDs: MLXArray(promptTokenIDs, [1, promptLength]),
             positions: MLXArray(Array(Int32(0) ..< Int32(promptLength)), [1, promptLength]),
             decoderContext: decoderContext,
             cache: decoderCache,
             applyLogSoftmax: false
-        )
-        if let currentLogits {
-            eval(currentLogits, decoderCache.arraysForEval())
-        }
-
-        guard var currentLogits else {
-            throw CohereNativeModelError.missingModelAssets
-        }
+        ))
+        eval(nextToken, decoderCache.arraysForEval())
 
         for generationIndex in 0 ..< maxNewTokens {
-            let lastLogits = currentLogits[0, currentLogits.dim(1) - 1]
-            let nextTokenID = lastLogits.argMax(axis: -1).item(Int32.self)
+            let nextTokenID = nextToken.item(Int32.self)
 
             if nextTokenID == eosTokenID32 {
                 stopReason = .endOfText
@@ -259,14 +226,14 @@ actor CohereNativeRuntime {
             decodedTokenIDs.append(nextTokenID)
 
             if generationIndex < maxNewTokens - 1 {
-                currentLogits = preparedState.model.decodeStep(
+                nextToken = Self.greedyNextToken(from: preparedState.model.decodeStep(
                     inputIDs: MLXArray([nextTokenID], [1, 1]),
                     positions: preparedState.singleStepPositions[decodedTokenIDs.count - 1],
                     decoderContext: decoderContext,
                     cache: decoderCache,
                     applyLogSoftmax: false
-                )
-                eval(currentLogits, decoderCache.arraysForEval())
+                ))
+                eval(nextToken, decoderCache.arraysForEval())
             }
         }
 
@@ -279,6 +246,10 @@ actor CohereNativeRuntime {
             generatedTokenIDs: generatedTokenIDs,
             stopReason: stopReason
         )
+    }
+
+    private static func greedyNextToken(from logits: MLXArray) -> MLXArray {
+        logits[0, logits.dim(1) - 1].argMax(axis: -1)
     }
 
     private static func merge(

@@ -15,15 +15,6 @@ struct OnboardingPermission: Identifiable {
         case audioDeviceSelection
         case accessibility
         case keyboardShortcut
-        
-        var systemName: String {
-            switch self {
-            case .microphone: return "mic"
-            case .audioDeviceSelection: return "headphones"
-            case .accessibility: return "accessibility"
-            case .keyboardShortcut: return "keyboard"
-            }
-        }
     }
 }
 
@@ -33,7 +24,6 @@ struct OnboardingPermissionsView: View {
     @ObservedObject private var audioDeviceManager = AudioDeviceManager.shared
     @State private var currentPermissionIndex = 0
     @State private var permissionStates: [Bool] = [false, false, false, false]
-    @State private var showAnimation = false
     @State private var scale: CGFloat = 0.8
     @State private var opacity: CGFloat = 0
     @State private var showTutorial = false
@@ -155,7 +145,6 @@ struct OnboardingPermissionsView: View {
                                                 audioDeviceManager.selectInputMode(.custom)
                                                 withAnimation {
                                                     permissionStates[currentPermissionIndex] = true
-                                                    showAnimation = true
                                                 }
                                             }
                                         )
@@ -166,7 +155,6 @@ struct OnboardingPermissionsView: View {
                                                     audioDeviceManager.selectInputMode(.custom)
                                                     withAnimation {
                                                         permissionStates[currentPermissionIndex] = true
-                                                        showAnimation = true
                                                     }
                                                 }
                                             }
@@ -191,7 +179,6 @@ struct OnboardingPermissionsView: View {
                                 ) { isConfigured in
                                     withAnimation {
                                         permissionStates[currentPermissionIndex] = isConfigured
-                                        showAnimation = isConfigured
                                     }
                                 }
                                 .scaleEffect(scale)
@@ -279,9 +266,6 @@ struct OnboardingPermissionsView: View {
                 DispatchQueue.main.async {
                     self.permissionStates[self.currentPermissionIndex] = granted
                     if granted {
-                        withAnimation {
-                            self.showAnimation = true
-                        }
                         self.audioDeviceManager.loadAvailableDevices()
                     }
                 }
@@ -294,7 +278,6 @@ struct OnboardingPermissionsView: View {
                 audioDeviceManager.selectInputMode(.custom)
                 withAnimation {
                     permissionStates[currentPermissionIndex] = true
-                    showAnimation = true
                 }
                 moveToNext()
                 return
@@ -305,7 +288,6 @@ struct OnboardingPermissionsView: View {
                 audioDeviceManager.selectInputMode(.custom)
                 withAnimation {
                     permissionStates[currentPermissionIndex] = true
-                    showAnimation = true
                 }
             }
             moveToNext()
@@ -319,9 +301,6 @@ struct OnboardingPermissionsView: View {
                     try? await Task.sleep(nanoseconds: 500_000_000)
                 }
                 permissionStates[currentPermissionIndex] = true
-                withAnimation {
-                    showAnimation = true
-                }
             }
 
         case .keyboardShortcut:
