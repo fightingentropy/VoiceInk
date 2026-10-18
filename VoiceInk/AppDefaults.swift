@@ -36,7 +36,6 @@ enum AppDefaults {
             // Model
             "PrewarmModelOnWake": false,
             "LocalModelWarmRetentionSeconds": LocalModelWarmRetention.fiveMinutes.rawValue,
-            "LocalVoxtralModelName": LocalVoxtralConfiguration.defaultModelName,
         ])
     }
 
@@ -60,7 +59,9 @@ enum AppDefaults {
             "isMiddleClickToggleEnabled",
             "middleClickActivationDelay",
             "PasteLiveTranscriptImmediately",
-            "RecorderType"
+            "RecorderType",
+            "LocalVoxtralModelName",
+            "CurrentModel"
         ]
 
         for key in keys {

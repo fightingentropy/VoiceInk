@@ -9,7 +9,6 @@ class TranscriptionModelManager: ObservableObject {
     @Published var currentTranscriptionModel: (any TranscriptionModel)?
     @Published var allAvailableModels: [any TranscriptionModel]
 
-    private weak var whisperModelManager: WhisperModelManager?
     private var cohereAvailabilityObserverTask: Task<Void, Never>?
     private let userDefaults: UserDefaults
     private let hasAPIKey: (String) -> Bool
@@ -19,7 +18,6 @@ class TranscriptionModelManager: ObservableObject {
     private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "TranscriptionModelManager")
 
     init(
-        whisperModelManager: WhisperModelManager,
         userDefaults: UserDefaults = .standard,
         hasAPIKey: @escaping (String) -> Bool = { provider in
             APIKeyManager.shared.hasAPIKey(forProvider: provider)
@@ -29,25 +27,12 @@ class TranscriptionModelManager: ObservableObject {
         },
         availableModels: @escaping () -> [any TranscriptionModel] = { PredefinedModels.models }
     ) {
-        self.whisperModelManager = whisperModelManager
         self.userDefaults = userDefaults
         self.hasAPIKey = hasAPIKey
         self.isCohereDownloaded = isCohereDownloaded
         self.availableModels = availableModels
         self.allAvailableModels = availableModels()
 
-        // Wire up deletion callbacks so each manager notifies this manager.
-        whisperModelManager.onModelDeleted = { [weak self] modelName in
-            Task { @MainActor [weak self] in
-                self?.handleModelDeleted(modelName)
-            }
-        }
-        // Wire up "models changed" callbacks so this manager rebuilds allAvailableModels.
-        whisperModelManager.onModelsChanged = { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.refreshAllAvailableModels()
-            }
-        }
         cohereAvailabilityObserverTask = Task { [weak self] in
             for await _ in NotificationCenter.default.notifications(named: .cohereTranscribeAvailabilityDidChange) {
                 guard !Task.isCancelled else { break }
@@ -67,8 +52,6 @@ class TranscriptionModelManager: ObservableObject {
                 return isCohereDownloaded()
             case .openAI, .xAI:
                 return hasAPIKey(model.provider.apiKeyProviderName)
-            default:
-                return false
             }
         }
     }
@@ -110,11 +93,6 @@ class TranscriptionModelManager: ObservableObject {
         self.currentTranscriptionModel = model
         userDefaults.set(model.name, forKey: "CurrentTranscriptionModel")
 
-        if model.provider != .local {
-            whisperModelManager?.loadedLocalModel = nil
-            whisperModelManager?.isModelLoaded = true
-        }
-
         postModelChange(previousModelName: previousModelName, newModelName: model.name)
     }
 
@@ -148,22 +126,6 @@ class TranscriptionModelManager: ObservableObject {
         currentTranscriptionModel = nil
         userDefaults.removeObject(forKey: "CurrentTranscriptionModel")
         postModelChange(previousModelName: previousModelName, newModelName: nil)
-    }
-
-    // MARK: - Handle model deletion callback
-
-    /// Called by WhisperModelManager.onModelDeleted.
-    func handleModelDeleted(_ modelName: String) {
-        let previousModelName = currentTranscriptionModel?.name
-        if currentTranscriptionModel?.name == modelName {
-            currentTranscriptionModel = nil
-            userDefaults.removeObject(forKey: "CurrentTranscriptionModel")
-            whisperModelManager?.loadedLocalModel = nil
-            whisperModelManager?.isModelLoaded = false
-            userDefaults.removeObject(forKey: "CurrentModel")
-            postModelChange(previousModelName: previousModelName, newModelName: nil)
-        }
-        refreshAllAvailableModels()
     }
 
     private func postModelChange(previousModelName: String?, newModelName: String?) {

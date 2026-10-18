@@ -41,11 +41,11 @@ enum SystemResourceGuard {
     /// Describes how aggressively a given transcription pipeline taxes the
     /// thermal envelope of an Apple Silicon Mac under sustained dictation.
     enum Workload: Sendable {
-        /// ANE-dominated, modest footprint (Apple native Speech).
+        /// Network-bound or otherwise modest local footprint (cloud models).
         case light
-        /// Mixed ANE + GPU (WhisperKit large-v3 turbo full precision).
+        /// Mixed ANE + GPU inference.
         case moderate
-        /// GPU-dominant MLX inference (Voxtral realtime, Cohere Transcribe).
+        /// GPU-dominant MLX inference (Cohere Transcribe).
         case heavy
     }
 
@@ -131,13 +131,9 @@ enum SystemResourceGuard {
     /// provider into a workload class.
     static func workload(for provider: ModelProvider) -> Workload {
         switch provider {
-        case .nativeApple:
-            return .light
-        case .local:
-            return .moderate
-        case .localVoxtral, .cohereTranscribe:
+        case .cohereTranscribe:
             return .heavy
-        case .openAI, .xAI, .cartesia, .custom:
+        case .openAI, .xAI:
             // Network-bound: negligible local thermal impact.
             return .light
         }

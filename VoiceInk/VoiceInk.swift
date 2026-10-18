@@ -12,7 +12,6 @@ struct VoiceInkApp: App {
     let containerInitializationFailed: Bool
 
     @StateObject private var engine: VoiceInkEngine
-    @StateObject private var whisperModelManager: WhisperModelManager
     @StateObject private var transcriptionModelManager: TranscriptionModelManager
     @StateObject private var recorderUIManager: RecorderUIManager
     @StateObject private var hotkeyManager: HotkeyManager
@@ -83,10 +82,7 @@ struct VoiceInkApp: App {
         containerInitializationFailed = initializationFailed
 
         // 1. Create model managers
-        let whisperModelManager = WhisperModelManager()
-        let transcriptionModelManager = TranscriptionModelManager(
-            whisperModelManager: whisperModelManager
-        )
+        let transcriptionModelManager = TranscriptionModelManager()
 
         // 2. Create UI manager
         let recorderUIManager = RecorderUIManager()
@@ -94,7 +90,6 @@ struct VoiceInkApp: App {
         // 3. Create engine
         let engine = VoiceInkEngine(
             modelContext: container.mainContext,
-            whisperModelManager: whisperModelManager,
             transcriptionModelManager: transcriptionModelManager
         )
 
@@ -104,7 +99,6 @@ struct VoiceInkApp: App {
 
         // 5. Publish managers now; populate their caches asynchronously after the
         // window appears so disk enumeration doesn't block first paint.
-        _whisperModelManager = StateObject(wrappedValue: whisperModelManager)
         _transcriptionModelManager = StateObject(wrappedValue: transcriptionModelManager)
         _recorderUIManager = StateObject(wrappedValue: recorderUIManager)
         _engine = StateObject(wrappedValue: engine)
@@ -130,10 +124,15 @@ struct VoiceInkApp: App {
         // Populate model caches after init returns so directory enumeration and
         // UserDefaults lookups don't stall first paint on cold launch.
         Task { @MainActor in
-            whisperModelManager.createModelsDirectoryIfNeeded()
-            whisperModelManager.loadAvailableModels()
             transcriptionModelManager.refreshAllAvailableModels()
             transcriptionModelManager.loadCurrentTranscriptionModel()
+        }
+
+        // Reclaim disk from model engines that were removed from the app.
+        Task.detached(priority: .utility) {
+            for directory in AppStoragePaths.retiredModelDirectories {
+                try? FileManager.default.removeItem(at: directory)
+            }
         }
 
         AppShortcuts.updateAppShortcutParameters()
@@ -277,7 +276,6 @@ struct VoiceInkApp: App {
             if hasCompletedOnboarding {
                 ContentView()
                     .environmentObject(engine)
-                    .environmentObject(whisperModelManager)
                     .environmentObject(transcriptionModelManager)
                     .environmentObject(recorderUIManager)
                     .environmentObject(hotkeyManager)
@@ -322,7 +320,6 @@ struct VoiceInkApp: App {
                 OnboardingView(hasCompletedOnboarding: $hasCompletedOnboarding)
                     .environmentObject(hotkeyManager)
                     .environmentObject(engine)
-                    .environmentObject(whisperModelManager)
                     .environmentObject(transcriptionModelManager)
                     .environmentObject(recorderUIManager)
                     .frame(minWidth: 880, minHeight: 780)
@@ -340,7 +337,6 @@ struct VoiceInkApp: App {
         MenuBarExtra(isInserted: $showMenuBarIcon) {
             MenuBarView()
                 .environmentObject(engine)
-                .environmentObject(whisperModelManager)
                 .environmentObject(transcriptionModelManager)
                 .environmentObject(recorderUIManager)
                 .environmentObject(hotkeyManager)

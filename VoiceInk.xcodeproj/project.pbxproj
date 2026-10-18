@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		E15110012F90000100790A2C /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = E15110022F90000100790A2C /* WhisperKit */; };
 		E15000012F7A000100000001 /* MLX in Frameworks */ = {isa = PBXBuildFile; productRef = E15000042F7A000100000001 /* MLX */; };
 		E15000022F7A000100000001 /* MLXNN in Frameworks */ = {isa = PBXBuildFile; productRef = E15000052F7A000100000001 /* MLXNN */; };
 		E1342C1F2EB4844800CED8A2 /* Atomics in Frameworks */ = {isa = PBXBuildFile; productRef = E1342C1E2EB4844800CED8A2 /* Atomics */; };
@@ -92,7 +91,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				E15110012F90000100790A2C /* WhisperKit in Frameworks */,
 				E15000012F7A000100000001 /* MLX in Frameworks */,
 				E15000022F7A000100000001 /* MLXNN in Frameworks */,
 				E1342C1F2EB4844800CED8A2 /* Atomics in Frameworks */,
@@ -170,7 +168,6 @@
 			);
 			name = VoiceInk;
 			packageProductDependencies = (
-				E15110022F90000100790A2C /* WhisperKit */,
 				E1A261112CC143AC00B233D1 /* KeyboardShortcuts */,
 				E1ADD4592CC5352A00303ECB /* LaunchAtLogin */,
 				E1D7EF982E35E16C00640029 /* MediaRemoteAdapter */,
@@ -261,7 +258,6 @@
 			mainGroup = E11473A72CBE0F0A00318EE4;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				E15110032F90000100790A2C /* XCRemoteSwiftPackageReference "WhisperKit" */,
 				E1A261102CC143AC00B233D1 /* XCRemoteSwiftPackageReference "KeyboardShortcuts" */,
 				E1ADD4582CC5352A00303ECB /* XCRemoteSwiftPackageReference "LaunchAtLogin-Modern" */,
 				E1D7EF972E35E16C00640029 /* XCRemoteSwiftPackageReference "mediaremote-adapter" */,
@@ -400,7 +396,7 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
-					SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG LOCAL_BUILD ENABLE_NATIVE_SPEECH_ANALYZER $(inherited)";
+					SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG LOCAL_BUILD $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
 			name = Debug;
@@ -459,7 +455,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = macosx;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "ENABLE_NATIVE_SPEECH_ANALYZER $(inherited)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited)";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 			};
@@ -493,7 +489,7 @@
 				MARKETING_VERSION = 1.70.60;
 				PRODUCT_BUNDLE_IDENTIFIER = com.fightingentropy.VoiceInk;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-					SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG LOCAL_BUILD ENABLE_NATIVE_SPEECH_ANALYZER $(inherited)";
+					SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG LOCAL_BUILD $(inherited)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
 			};
@@ -527,7 +523,7 @@
 				MARKETING_VERSION = 1.70.60;
 				PRODUCT_BUNDLE_IDENTIFIER = com.fightingentropy.VoiceInk;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "ENABLE_NATIVE_SPEECH_ANALYZER $(inherited)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
 			};
@@ -647,14 +643,6 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		E15110032F90000100790A2C /* XCRemoteSwiftPackageReference "WhisperKit" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/argmaxinc/argmax-oss-swift.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 1.0.0;
-			};
-		};
 		E15000032F7A000100000001 /* XCRemoteSwiftPackageReference "mlx-swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/ml-explore/mlx-swift.git";
@@ -698,11 +686,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		E15110022F90000100790A2C /* WhisperKit */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = E15110032F90000100790A2C /* XCRemoteSwiftPackageReference "WhisperKit" */;
-			productName = WhisperKit;
-		};
 		E15000042F7A000100000001 /* MLX */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = E15000032F7A000100000001 /* XCRemoteSwiftPackageReference "mlx-swift" */;

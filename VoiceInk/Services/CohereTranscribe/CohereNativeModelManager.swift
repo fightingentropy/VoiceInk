@@ -4,7 +4,6 @@ import os
 @MainActor
 final class CohereNativeModelManager: ObservableObject {
     static let shared = CohereNativeModelManager()
-    private static let obsoleteHuggingFaceProviderName = "HuggingFace"
 
     enum DownloadState: Equatable {
         case idle
@@ -311,8 +310,6 @@ final class CohereNativeModelManager: ObservableObject {
                 logger.error("Failed to remove obsolete Cohere asset at \(directory.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
             }
         }
-
-        _ = APIKeyManager.shared.deleteAPIKey(forProvider: Self.obsoleteHuggingFaceProviderName)
     }
 
     private func postAvailabilityDidChange() {

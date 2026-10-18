@@ -123,7 +123,6 @@ final class AudioDeviceManager: ObservableObject, @unchecked Sendable {
         guard let newDeviceID = findBestAvailableDevice() else {
             logger.error("No input devices available!")
             selectedDeviceID = nil
-            notifyDeviceChange()
             return
         }
 
@@ -289,23 +288,6 @@ final class AudioDeviceManager: ObservableObject, @unchecked Sendable {
             DispatchQueue.main.async {
                 self.selectedDeviceID = id
                 UserDefaults.standard.selectedAudioDeviceUID = uid
-                self.notifyDeviceChange()
-            }
-        } else {
-            logger.error("Attempted to select unavailable device: \(id, privacy: .public)")
-            fallbackToDefaultDevice()
-        }
-    }
-
-    func selectDeviceAndSwitchToCustomMode(id: AudioDeviceID) {
-        if let deviceToSelect = availableDevices.first(where: { $0.id == id }) {
-            let uid = deviceToSelect.uid
-            DispatchQueue.main.async {
-                self.inputMode = .custom
-                self.selectedDeviceID = id
-                UserDefaults.standard.audioInputModeRawValue = AudioInputMode.custom.rawValue
-                UserDefaults.standard.selectedAudioDeviceUID = uid
-                self.notifyDeviceChange()
             }
         } else {
             logger.error("Attempted to select unavailable device: \(id, privacy: .public)")
@@ -331,8 +313,6 @@ final class AudioDeviceManager: ObservableObject, @unchecked Sendable {
                 selectHighestPriorityAvailableDevice()
             }
         }
-
-        notifyDeviceChange()
     }
     
     func getCurrentDevice() -> AudioDeviceID {
@@ -399,8 +379,6 @@ final class AudioDeviceManager: ObservableObject, @unchecked Sendable {
         if inputMode == .prioritized {
             selectHighestPriorityAvailableDevice()
         }
-        
-        notifyDeviceChange()
     }
     
     private func selectHighestPriorityAvailableDevice() {
@@ -410,7 +388,6 @@ final class AudioDeviceManager: ObservableObject, @unchecked Sendable {
             if let availableDevice = availableDevices.first(where: { $0.uid == device.id }) {
                 selectedDeviceID = availableDevice.id
                 logger.notice("🎙️ Selected prioritized device: \(device.name, privacy: .public)")
-                notifyDeviceChange()
                 return
             }
         }
@@ -446,7 +423,6 @@ final class AudioDeviceManager: ObservableObject, @unchecked Sendable {
             guard let self = self else { return }
 
             if self.inputMode == .systemDefault {
-                self.notifyDeviceChange()
                 return
             }
 
@@ -562,8 +538,4 @@ final class AudioDeviceManager: ObservableObject, @unchecked Sendable {
         guard let unmanagedValue else { return nil }
         return unmanagedValue.takeRetainedValue() as String
     }
-    
-    private func notifyDeviceChange() {
-        NotificationCenter.default.post(name: NSNotification.Name("AudioDeviceChanged"), object: nil)
-    }
-} 
+}

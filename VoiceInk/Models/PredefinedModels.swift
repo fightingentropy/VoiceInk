@@ -1,7 +1,7 @@
 import Foundation
  
  enum PredefinedModels {
-    static func getLanguageDictionary(isMultilingual: Bool, provider: ModelProvider = .local) -> [String: String] {
+    static func getLanguageDictionary(isMultilingual: Bool, provider: ModelProvider) -> [String: String] {
         if !isMultilingual {
             return ["en": "English"]
         } else {

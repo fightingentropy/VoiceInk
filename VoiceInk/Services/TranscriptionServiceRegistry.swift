@@ -15,8 +15,6 @@ class TranscriptionServiceRegistry {
             throw TranscriptionCapabilityError.audioFileInputUnsupported(modelName: model.displayName)
         case .openAI, .xAI:
             return cloudTranscriptionService
-        default:
-            throw TranscriptionCapabilityError.modelUnavailable(modelName: model.displayName)
         }
     }
 
@@ -26,8 +24,6 @@ class TranscriptionServiceRegistry {
             return cohereTranscribeTranscriptionService
         case .openAI, .xAI:
             return cloudTranscriptionService
-        default:
-            throw TranscriptionCapabilityError.modelUnavailable(modelName: model.displayName)
         }
     }
 
@@ -65,7 +61,7 @@ class TranscriptionServiceRegistry {
             return model.name == "xai-stt"
         case .openAI:
             return model.name == "gpt-live-transcribe"
-        default:
+        case .cohereTranscribe:
             return false
         }
     }

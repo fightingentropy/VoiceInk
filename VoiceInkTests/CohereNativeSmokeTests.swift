@@ -69,7 +69,8 @@ struct CohereNativeSmokeTests {
     }
 
     private func benchmarkSample() throws -> BenchmarkSample {
-        let manifestURL = AppStoragePaths.recentBenchmarkManifestURL
+        let manifestURL = AppStoragePaths.applicationSupportDirectory
+            .appendingPathComponent("Benchmarks/RecentCorpus/recent-benchmark-corpus.json")
         let data = try Data(contentsOf: manifestURL)
         let manifest = try JSONDecoder().decode(BenchmarkManifest.self, from: data)
 

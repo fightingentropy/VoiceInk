@@ -40,7 +40,6 @@ test: prerequisites resolve-packages
 		-derivedDataPath "$(CHECK_DERIVED_DATA)" \
 		CODE_SIGNING_ALLOWED=NO \
 		test \
-		-only-testing:VoiceInkTests/BenchmarkMetricsTests \
 		-only-testing:VoiceInkTests/CohereNativeFoundationTests \
 		-only-testing:VoiceInkTests/DictationFormattingTests \
 		-only-testing:VoiceInkTests/EphemeralTranscriptionPolicyTests \

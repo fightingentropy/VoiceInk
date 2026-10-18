@@ -10,7 +10,6 @@ struct TranscriptionModelManagerTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let manager = TranscriptionModelManager(
-            whisperModelManager: WhisperModelManager(),
             userDefaults: defaults,
             hasAPIKey: { $0.lowercased() == "openai" },
             isCohereDownloaded: { false }
@@ -28,7 +27,6 @@ struct TranscriptionModelManagerTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let manager = TranscriptionModelManager(
-            whisperModelManager: WhisperModelManager(),
             userDefaults: defaults,
             hasAPIKey: { _ in false },
             isCohereDownloaded: { false }
@@ -46,7 +44,6 @@ struct TranscriptionModelManagerTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let manager = TranscriptionModelManager(
-            whisperModelManager: WhisperModelManager(),
             userDefaults: defaults,
             hasAPIKey: { $0.lowercased() == "xai" },
             isCohereDownloaded: { false }
@@ -64,7 +61,6 @@ struct TranscriptionModelManagerTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let manager = TranscriptionModelManager(
-            whisperModelManager: WhisperModelManager(),
             userDefaults: defaults,
             hasAPIKey: { $0.lowercased() == "cartesia" },
             isCohereDownloaded: { false }
@@ -96,14 +92,13 @@ struct TranscriptionModelManagerTests {
             name: "deleted-custom-model",
             displayName: "Deleted Custom Model",
             description: "Removed",
-            provider: .custom,
+            provider: .openAI,
             speed: 1,
             accuracy: 1,
             isMultilingual: true,
             supportedLanguages: ["en": "English"]
         )
         let manager = TranscriptionModelManager(
-            whisperModelManager: WhisperModelManager(),
             userDefaults: defaults,
             hasAPIKey: { $0.lowercased() == "xai" },
             isCohereDownloaded: { false },
@@ -131,7 +126,6 @@ struct TranscriptionModelManagerTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         defaults.set(savedName, forKey: "CurrentTranscriptionModel")
         let manager = TranscriptionModelManager(
-            whisperModelManager: WhisperModelManager(),
             userDefaults: defaults,
             hasAPIKey: { _ in true },
             isCohereDownloaded: { true }
@@ -149,7 +143,6 @@ struct TranscriptionModelManagerTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         defaults.set("ink-2", forKey: "CurrentTranscriptionModel")
         let manager = TranscriptionModelManager(
-            whisperModelManager: WhisperModelManager(),
             userDefaults: defaults,
             hasAPIKey: { $0.lowercased() == "openai" },
             isCohereDownloaded: { false }
@@ -167,7 +160,6 @@ struct TranscriptionModelManagerTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         defaults.set(savedName, forKey: "CurrentTranscriptionModel")
         let manager = TranscriptionModelManager(
-            whisperModelManager: WhisperModelManager(),
             userDefaults: defaults,
             hasAPIKey: { _ in true },
             isCohereDownloaded: { true }
@@ -183,7 +175,6 @@ struct TranscriptionModelManagerTests {
         let (defaults, suiteName) = makeIsolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let manager = TranscriptionModelManager(
-            whisperModelManager: WhisperModelManager(),
             userDefaults: defaults,
             hasAPIKey: { _ in false },
             isCohereDownloaded: { true }
@@ -191,7 +182,7 @@ struct TranscriptionModelManagerTests {
         manager.loadCurrentTranscriptionModel()
         let retiredModel = CloudModel(
             name: "ink-2", displayName: "Ink 2", description: "Removed",
-            provider: .cartesia, speed: 1, accuracy: 1,
+            provider: .xAI, speed: 1, accuracy: 1,
             isMultilingual: false, supportedLanguages: ["en": "English"]
         )
 

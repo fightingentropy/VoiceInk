@@ -25,7 +25,6 @@ class VoiceInkEngine: NSObject, ObservableObject {
     let recordingsDirectory: URL
 
     // Injected managers
-    let whisperModelManager: WhisperModelManager
     let transcriptionModelManager: TranscriptionModelManager
     weak var recorderUIManager: RecorderUIManager?
 
@@ -44,11 +43,9 @@ class VoiceInkEngine: NSObject, ObservableObject {
 
     init(
         modelContext: ModelContext,
-        whisperModelManager: WhisperModelManager,
         transcriptionModelManager: TranscriptionModelManager
     ) {
         self.modelContext = modelContext
-        self.whisperModelManager = whisperModelManager
         self.transcriptionModelManager = transcriptionModelManager
 
         self.recordingsDirectory = AppStoragePaths.recordingsDirectory
@@ -118,7 +115,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
             }
 
             // Thermal / low-power advisory before we spin up heavyweight
-            // local inference (Voxtral, Cohere, Whisper). We only surface
+            // local inference (Cohere). We only surface
             // a notification when the advisory recommends a fallback —
             // softer warnings go to the log to avoid notification spam.
             let workload = SystemResourceGuard.workload(for: preflightModel.provider)
@@ -273,28 +270,9 @@ class VoiceInkEngine: NSObject, ObservableObject {
                             Task.detached(priority: .userInitiated) { [weak self] in
                                 guard let self else { return }
 
-                                if model.provider == .local {
-                                    let availableModels = await self.whisperModelManager.availableModels
-                                    let loadedModelName = await self.whisperModelManager.loadedLocalModel?.name
-                                    let isModelLoaded = await self.whisperModelManager.isModelLoaded
-
-                                    if let localWhisperModel = availableModels.first(where: { $0.name == model.name }),
-                                       loadedModelName != localWhisperModel.name || !isModelLoaded {
-                                        do {
-                                            try await self.whisperModelManager.loadModel(localWhisperModel)
-                                        } catch {
-                                            self.logger.error("❌ Model loading failed: \(error.localizedDescription, privacy: .public)")
-                                        }
-                                    }
-                                } else if model.provider == .localVoxtral {
-                                    _ = try? await VoxtralNativeRuntime.shared.warmupModel(
-                                        modelReference: LocalVoxtralConfiguration.modelName,
-                                        autoDownload: true
-                                    )
-                                } else if let cohereModel = model as? LocalCohereTranscribeModel {
+                                if let cohereModel = model as? LocalCohereTranscribeModel {
                                     try? await self.serviceRegistry.cohereTranscribeTranscriptionService.prepareModel(for: cohereModel)
                                 }
-
                             }
 
                         } catch {
@@ -485,14 +463,6 @@ class VoiceInkEngine: NSObject, ObservableObject {
     }
 
     func retainOnlyLocalModelResources(for model: (any TranscriptionModel)?) async {
-        if model?.provider != .local || whisperModelManager.loadedLocalModel?.name != model?.name {
-            await whisperModelManager.cleanupResources()
-        }
-
-        let keptVoxtralModels: Set<String> =
-            model?.provider == .localVoxtral ? [LocalVoxtralConfiguration.modelName] : []
-        await VoxtralNativeRuntime.shared.unloadAllUnusedPreparedStates(keeping: keptVoxtralModels)
-
         if model?.provider != .cohereTranscribe {
             await serviceRegistry.cohereTranscribeTranscriptionService.cleanup()
         }
@@ -516,35 +486,12 @@ class VoiceInkEngine: NSObject, ObservableObject {
         }.value
     }
 
-    func prewarmCurrentLocalModel(using audioURL: URL) async throws {
-        guard let model = transcriptionModelManager.currentTranscriptionModel else {
+    func prewarmCurrentLocalModel() async throws {
+        guard let cohereModel = transcriptionModelManager.currentTranscriptionModel as? LocalCohereTranscribeModel else {
             return
         }
 
-        switch model.provider {
-        case .local:
-            guard let localWhisperModel = whisperModelManager.availableModels.first(where: { $0.name == model.name }) else {
-                throw VoiceInkEngineError.modelLoadFailed
-            }
-
-            if whisperModelManager.loadedLocalModel?.name != localWhisperModel.name || !whisperModelManager.isModelLoaded {
-                try await whisperModelManager.loadModel(localWhisperModel)
-            }
-        case .localVoxtral:
-            _ = try await VoxtralNativeRuntime.shared.warmupModel(
-                modelReference: LocalVoxtralConfiguration.modelName,
-                autoDownload: true
-            )
-        case .cohereTranscribe:
-            guard let cohereModel = model as? LocalCohereTranscribeModel else { return }
-            try await serviceRegistry.cohereTranscribeTranscriptionService.warmup(for: cohereModel)
-        default:
-            return
-        }
-
-        if model.provider != .localVoxtral && model.provider != .cohereTranscribe {
-            _ = try await serviceRegistry.transcribe(audioURL: audioURL, model: model)
-        }
+        try await serviceRegistry.cohereTranscribeTranscriptionService.warmup(for: cohereModel)
     }
 
     func setupNotifications() {}

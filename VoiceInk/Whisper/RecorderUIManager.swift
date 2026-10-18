@@ -189,11 +189,6 @@ class RecorderUIManager: ObservableObject {
             return nil
         }
 
-        switch model.provider {
-        case .local, .localVoxtral, .cohereTranscribe:
-            return model
-        default:
-            return nil
-        }
+        return model.provider == .cohereTranscribe ? model : nil
     }
 }

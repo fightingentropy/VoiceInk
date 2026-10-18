@@ -23,8 +23,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard CohereNativeModelManager.shared.hasActiveDownloads
-                || VoxtralNativeModelManager.shared.hasActiveDownloads else {
+        guard CohereNativeModelManager.shared.hasActiveDownloads else {
             return .terminateNow
         }
 

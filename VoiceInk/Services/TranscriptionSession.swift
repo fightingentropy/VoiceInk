@@ -146,9 +146,6 @@ final class StreamingTranscriptionSession: TranscriptionSession {
             do {
                 let text = try await streamingService.stopAndGetFinalText()
                 logger.notice("Streaming transcript received")
-                if model.provider == .localVoxtral, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    NotificationCenter.default.post(name: .localModelDidUse, object: nil)
-                }
                 return text
             } catch {
                 if isCancelled || error is CancellationError {

@@ -26,7 +26,6 @@ struct VoiceInkExportedSettings: Codable {
     let version: String
     let wordReplacements: [String: String]?
     let generalSettings: GeneralSettings?
-    let customCloudModels: [CustomCloudModel]?
 }
 
 @MainActor
@@ -35,8 +34,6 @@ final class ImportExportService {
     private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "ImportExportService")
     private let currentSettingsVersion: String
 
-    private let keyIsSoundFeedbackEnabled = "isSoundFeedbackEnabled"
-    private let keyIsSystemMuteEnabled = "isSystemMuteEnabled"
     private let keyIsTextFormattingEnabled = "IsTextFormattingEnabled"
 
     private init() {
@@ -49,9 +46,6 @@ final class ImportExportService {
 
     @MainActor
     func exportSettings(hotkeyManager: HotkeyManager, mediaController: MediaController, playbackController: PlaybackController, soundManager: SoundManager, modelContext: ModelContext) {
-        // Export custom models
-        let customModels = CustomModelManager.shared.customModels
-
         // Fetch word replacements from SwiftData
         var exportedWordReplacements: [String: String]? = nil
         let replacementsDescriptor = FetchDescriptor<WordReplacement>()
@@ -78,8 +72,7 @@ final class ImportExportService {
         let exportedSettings = VoiceInkExportedSettings(
             version: currentSettingsVersion,
             wordReplacements: exportedWordReplacements,
-            generalSettings: generalSettingsToExport,
-            customCloudModels: customModels
+            generalSettings: generalSettingsToExport
         )
 
         let encoder = JSONEncoder()
@@ -114,14 +107,14 @@ final class ImportExportService {
     }
 
     @MainActor
-    func importSettings(hotkeyManager: HotkeyManager, mediaController: MediaController, playbackController: PlaybackController, soundManager: SoundManager, modelContext: ModelContext, transcriptionModelManager: TranscriptionModelManager) {
+    func importSettings(hotkeyManager: HotkeyManager, mediaController: MediaController, playbackController: PlaybackController, soundManager: SoundManager, modelContext: ModelContext) {
         let openPanel = NSOpenPanel()
         openPanel.allowedContentTypes = [UTType.json]
         openPanel.canChooseFiles = true
         openPanel.canChooseDirectories = false
         openPanel.allowsMultipleSelection = false
         openPanel.title = "Import VoiceInk Settings"
-        openPanel.message = "Choose a settings file to import. This will overwrite settings, dictionary, and custom models."
+        openPanel.message = "Choose a settings file to import. This will overwrite settings and dictionary."
 
         DispatchQueue.main.async {
             if openPanel.runModal() == .OK {
@@ -137,17 +130,6 @@ final class ImportExportService {
                     
                     if importedSettings.version != self.currentSettingsVersion {
                         self.showAlert(title: "Version Mismatch", message: "The imported settings file (version \(importedSettings.version)) is from a different version than your application (version \(self.currentSettingsVersion)). Proceeding with import, but be aware of potential incompatibilities.")
-                    }
-
-                    // Import Custom Models
-                    if let modelsToImport = importedSettings.customCloudModels {
-                        let customModelManager = CustomModelManager.shared
-                        customModelManager.customModels = modelsToImport
-                        customModelManager.saveCustomModels() // Ensure they are persisted
-                        transcriptionModelManager.refreshAllAvailableModels() // Refresh the UI
-                        self.logger.info("Successfully imported \(modelsToImport.count, privacy: .public) custom models.")
-                    } else {
-                        self.logger.info("No custom models found in the imported file.")
                     }
 
                     // Import word replacements to SwiftData

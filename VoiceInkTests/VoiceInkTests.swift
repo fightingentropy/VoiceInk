@@ -32,7 +32,7 @@ struct VoiceInkTests {
         #expect(!AppStoragePaths.customSoundsDirectory.path.contains("/Library/Application Support/VoiceInk/"))
         #expect(AppStoragePaths.recordingsDirectory.deletingLastPathComponent() == AppStoragePaths.applicationSupportDirectory)
         #expect(AppStoragePaths.modelsDirectory.deletingLastPathComponent() == AppStoragePaths.applicationSupportDirectory)
-        #expect(AppStoragePaths.whisperKitModelsDirectory.deletingLastPathComponent() == AppStoragePaths.modelsDirectory)
+        #expect(AppStoragePaths.cohereTranscribeDirectory.deletingLastPathComponent() == AppStoragePaths.modelsDirectory)
     }
 
     @Test func miniRecorderWaveformUsesAFixedCompactPill() {

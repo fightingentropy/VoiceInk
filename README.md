@@ -14,8 +14,8 @@ There is one mode: ephemeral dictation. VoiceInk does not keep a transcript hist
 
 ## Features
 
-- Local transcription with WhisperKit, Parakeet, Apple Speech, Voxtral MLX, and Cohere Transcribe MLX
-- Optional cloud transcription providers when explicitly configured
+- Local transcription with Cohere Transcribe (MLX)
+- Optional cloud transcription with OpenAI Live and xAI when an API key is configured
 - Push-to-talk and hands-free global shortcuts
 - Automatic formatting, spoken punctuation, and dictionary replacements
 - Audio-input and permission controls

@@ -9,7 +9,7 @@ This guide covers local development builds, `/Applications` installs, tests, and
 - Swift + `xcodebuild` command-line tools (`xcode-select --install`)
 - `rsync` (ships with macOS)
 
-VoiceInk pulls all of its runtimes (WhisperKit, FluidAudio/Parakeet, mlx-swift for Voxtral/Cohere) as Swift packages. There is no separate external build step.
+VoiceInk pulls its local runtime (mlx-swift for Cohere Transcribe) as a Swift package. There is no separate external build step.
 
 ## Quick start
 
@@ -110,10 +110,8 @@ If you want to produce a signed distribution with an Apple Developer account, su
 
 ## Model runtime notes
 
-- Whisper assets use `WhisperKit + Core ML`. Downloaded to `~/Library/Application Support/VoiceInk/models/`.
-- Parakeet uses FluidAudio + Core ML.
-- Voxtral and Cohere use the native MLX path (`mlx-swift`). Both download assets on demand; progress is surfaced in the Models UI.
-- Apple Speech uses the system Speech framework and needs no download.
+- Cohere Transcribe uses the native MLX path (`mlx-swift`). Assets download on demand to `~/Library/Application Support/com.fightingentropy.VoiceInk/Models/CohereTranscribe/`; progress is surfaced in the Models UI.
+- OpenAI Live and xAI stream audio to the provider and need an API key.
 
 All model downloads are local; nothing is telemetered.
 
@@ -131,7 +129,7 @@ All model downloads are local; nothing is telemetered.
 xcodebuild test -project VoiceInk.xcodeproj -scheme VoiceInk -destination 'platform=macOS'
 ```
 
-Or `⌘U` in Xcode. See [`VoiceInkTests/`](VoiceInkTests/) for the available targets — local transcription hot-path tests, benchmark metrics tests, and Cohere/Voxtral smoke tests.
+Or `⌘U` in Xcode. See [`VoiceInkTests/`](VoiceInkTests/) for the available targets — local transcription hot-path and streaming lifecycle tests, plus opt-in Cohere smoke and model comparison benchmarks.
 
 ## Troubleshooting
 

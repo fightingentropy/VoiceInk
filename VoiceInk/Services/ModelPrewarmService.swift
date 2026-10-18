@@ -40,7 +40,6 @@ enum LocalModelWarmRetention: Int, CaseIterable, Identifiable {
 final class ModelPrewarmService: ObservableObject {
     private let engine: VoiceInkEngine
     private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "ModelPrewarm")
-    private let prewarmAudioURL = Bundle.main.url(forResource: "esc", withExtension: "wav")
     private let prewarmEnabledKey = "PrewarmModelOnWake"
     private let warmRetentionKey = "LocalModelWarmRetentionSeconds"
     private var unloadTask: Task<Void, Never>?
@@ -128,11 +127,6 @@ final class ModelPrewarmService: ObservableObject {
         guard shouldPrewarm() else { return }
         unloadTask?.cancel()
 
-        guard let audioURL = prewarmAudioURL else {
-            logger.error("❌ Prewarm audio file (esc.wav) not found")
-            return
-        }
-
         guard let currentModel = engine.transcriptionModelManager.currentTranscriptionModel else {
             logger.notice("No model selected, skipping prewarm")
             return
@@ -142,7 +136,7 @@ final class ModelPrewarmService: ObservableObject {
         let startTime = Date()
 
         do {
-            try await engine.prewarmCurrentLocalModel(using: audioURL)
+            try await engine.prewarmCurrentLocalModel()
             let duration = Date().timeIntervalSince(startTime)
 
             logger.notice("Prewarm completed in \(String(format: "%.2f", duration), privacy: .public)s")
@@ -171,13 +165,11 @@ final class ModelPrewarmService: ObservableObject {
             return false
         }
 
-        switch model.provider {
-        case .local, .localVoxtral, .cohereTranscribe:
-            return true
-        default:
+        guard isLocalModel(model) else {
             logger.notice("Skipping prewarm - cloud models don't need it")
             return false
         }
+        return true
     }
 
     func handleWindowDidDisappear() {
@@ -260,12 +252,7 @@ final class ModelPrewarmService: ObservableObject {
     }
 
     private func isLocalModel(_ model: any TranscriptionModel) -> Bool {
-        switch model.provider {
-        case .local, .localVoxtral, .cohereTranscribe:
-            return true
-        default:
-            return false
-        }
+        model.provider == .cohereTranscribe
     }
 
     deinit {

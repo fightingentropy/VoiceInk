@@ -13,22 +13,24 @@ final class APIKeyManager: @unchecked Sendable {
 
     /// Provider to Keychain identifier mapping (iOS compatible for iCloud sync).
     private static let providerToKeychainKey: [String: String] = [
-        "huggingface": "huggingFaceAccessToken",
         "openai": "openAIAPIKey",
-        "xai": "xAIAPIKey",
-        "cartesia": "cartesiaAPIKey"
+        "xai": "xAIAPIKey"
     ]
 
     /// Legacy UserDefaults to Keychain key mapping for migration.
     private static let userDefaultsToKeychainMapping: [String: String] = [
         "OpenAIAPIKey": "openAIAPIKey",
         "XAIAPIKey": "xAIAPIKey",
-        "xAIAPIKey": "xAIAPIKey",
-        "CartesiaAPIKey": "cartesiaAPIKey"
+        "xAIAPIKey": "xAIAPIKey"
     ]
+
+    /// Keychain items and UserDefaults entries left by providers that were removed.
+    private static let retiredKeychainKeys = ["huggingFaceAccessToken", "cartesiaAPIKey"]
+    private static let retiredUserDefaultsKeys = ["CartesiaAPIKey", "customCloudModels"]
 
     private init() {
         migrateFromUserDefaultsIfNeeded()
+        deleteRetiredProviderKeys()
     }
 
     // MARK: - Standard Provider API Keys
@@ -83,36 +85,6 @@ final class APIKeyManager: @unchecked Sendable {
         return getAPIKey(forProvider: provider) != nil
     }
 
-    // MARK: - Custom Model API Keys
-
-    /// Saves an API key for a custom model.
-    @discardableResult
-    func saveCustomModelAPIKey(_ key: String, forModelId modelId: UUID) -> Bool {
-        let keyIdentifier = customModelKeyIdentifier(for: modelId)
-        let success = keychain.save(key, forKey: keyIdentifier)
-        if success {
-            logger.info("Saved API key for custom model: \(modelId.uuidString, privacy: .public)")
-        }
-        return success
-    }
-
-    /// Retrieves an API key for a custom model.
-    func getCustomModelAPIKey(forModelId modelId: UUID) -> String? {
-        let keyIdentifier = customModelKeyIdentifier(for: modelId)
-        return keychain.getString(forKey: keyIdentifier)
-    }
-
-    /// Deletes an API key for a custom model.
-    @discardableResult
-    func deleteCustomModelAPIKey(forModelId modelId: UUID) -> Bool {
-        let keyIdentifier = customModelKeyIdentifier(for: modelId)
-        let success = keychain.delete(forKey: keyIdentifier)
-        if success {
-            logger.info("Deleted API key for custom model: \(modelId.uuidString, privacy: .public)")
-        }
-        return success
-    }
-
     // MARK: - Migration
 
     /// Migrates API keys from UserDefaults to Keychain on first run.
@@ -137,10 +109,6 @@ final class APIKeyManager: @unchecked Sendable {
             }
         }
 
-        if !migrateCustomModelAPIKeys() {
-            hadFailure = true
-        }
-
         if hadFailure {
             logger.error("Migration incomplete; will retry on next launch. Migrated \(migratedCount, privacy: .public) keys so far.")
             return
@@ -150,32 +118,24 @@ final class APIKeyManager: @unchecked Sendable {
         logger.info("Migration completed. Migrated \(migratedCount, privacy: .public) API keys.")
     }
 
-    /// Migrates custom model API keys from UserDefaults.
-    /// Returns `true` on success (including nothing-to-do); `false` if any save failed.
-    private func migrateCustomModelAPIKeys() -> Bool {
-        guard let data = userDefaults.data(forKey: "customCloudModels") else {
-            return true
-        }
-
-        struct LegacyCustomCloudModel: Codable {
+    /// Deletes stored keys for providers the app no longer offers, including
+    /// the per-model keys of removed custom OpenAI-compatible models.
+    private func deleteRetiredProviderKeys() {
+        struct RetiredCustomModel: Decodable {
             let id: UUID
-            let apiKey: String
         }
 
-        do {
-            let legacyModels = try JSONDecoder().decode([LegacyCustomCloudModel].self, from: data)
-            var allSaved = true
-            for model in legacyModels where !model.apiKey.isEmpty {
-                let keyIdentifier = customModelKeyIdentifier(for: model.id)
-                if !keychain.save(model.apiKey, forKey: keyIdentifier) {
-                    logger.error("Failed to migrate custom model key: \(model.id.uuidString, privacy: .public)")
-                    allSaved = false
-                }
-            }
-            return allSaved
-        } catch {
-            logger.error("Failed to decode legacy custom models: \(error.localizedDescription, privacy: .public)")
-            return false
+        var keychainKeys = Self.retiredKeychainKeys
+        if let data = userDefaults.data(forKey: "customCloudModels"),
+           let customModels = try? JSONDecoder().decode([RetiredCustomModel].self, from: data) {
+            keychainKeys += customModels.map { "customModel_\($0.id.uuidString)_APIKey" }
+        }
+
+        for key in keychainKeys {
+            keychain.delete(forKey: key)
+        }
+        for key in Self.retiredUserDefaultsKeys {
+            userDefaults.removeObject(forKey: key)
         }
     }
 
@@ -197,8 +157,6 @@ final class APIKeyManager: @unchecked Sendable {
             return "OpenAIAPIKey"
         case "xai":
             return "xAIAPIKey"
-        case "cartesia":
-            return "CartesiaAPIKey"
         default:
             return "\(provider)APIKey"
         }
@@ -207,10 +165,5 @@ final class APIKeyManager: @unchecked Sendable {
     /// Cleans up UserDefaults entries for a provider.
     private func cleanupUserDefaultsForProvider(_ provider: String) {
         userDefaults.removeObject(forKey: oldUserDefaultsKey(forProvider: provider))
-    }
-
-    /// Generates Keychain identifier for custom model API key.
-    private func customModelKeyIdentifier(for modelId: UUID) -> String {
-        "customModel_\(modelId.uuidString)_APIKey"
     }
 }

@@ -6,7 +6,6 @@ import LaunchAtLogin
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var hotkeyManager: HotkeyManager
-    @EnvironmentObject private var transcriptionModelManager: TranscriptionModelManager
     @ObservedObject private var soundManager = SoundManager.shared
     @ObservedObject private var mediaController = MediaController.shared
     @ObservedObject private var playbackController = PlaybackController.shared
@@ -259,8 +258,7 @@ struct SettingsView: View {
                             mediaController: mediaController,
                             playbackController: playbackController,
                             soundManager: soundManager,
-                            modelContext: modelContext,
-                            transcriptionModelManager: transcriptionModelManager
+                            modelContext: modelContext
                         )
                     }
                 }

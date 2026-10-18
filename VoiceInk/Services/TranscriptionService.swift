@@ -2,17 +2,11 @@ import Foundation
 
 enum TranscriptionCapabilityError: LocalizedError {
     case audioFileInputUnsupported(modelName: String)
-    case recorderUnsupported(modelName: String)
-    case modelUnavailable(modelName: String)
 
     var errorDescription: String? {
         switch self {
         case let .audioFileInputUnsupported(modelName):
             return "\(modelName) only supports live recorder transcription."
-        case let .recorderUnsupported(modelName):
-            return "\(modelName) does not support recorder-based transcription."
-        case let .modelUnavailable(modelName):
-            return "\(modelName) is no longer available. Select Cohere, OpenAI Live, or xAI in Models."
         }
     }
 }
@@ -20,7 +14,7 @@ enum TranscriptionCapabilityError: LocalizedError {
 protocol RecorderTranscriptionService: AnyObject, Sendable {}
 
 /// File-capable transcription services implement this protocol.
-/// Recorder-only models such as Cohere and Voxtral intentionally do not conform.
+/// Recorder-only models such as Cohere intentionally do not conform.
 protocol TranscriptionService: RecorderTranscriptionService {
     /// Transcribes the audio from a given file URL.
     ///
