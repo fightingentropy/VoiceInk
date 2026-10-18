@@ -31,11 +31,7 @@ enum CohereNativeGenerationStopReason: Sendable {
 struct CohereNativeGenerationResult: Sendable {
     let text: String
     let generatedTokenIDs: [Int]
-    let stopTokenID: Int?
     let stopReason: CohereNativeGenerationStopReason
-    let encoderOutputShape: [Int]
-    let lastLogitsShape: [Int]
-    let audioWasTruncated: Bool
 }
 
 actor CohereNativeRuntime {
@@ -157,38 +153,47 @@ actor CohereNativeRuntime {
         let eosTokenID32 = Int32(eosTokenID)
         let noSpeechTokenID32 = bootstrap.tokenizer.tokenID(for: CohereNativePromptBuilder.noSpeechToken).map(Int32.init)
 
-        return try transcribe(
-            audioSamples: audioSamples,
+        let audioConfiguration = bootstrap.config.audioConfiguration
+        guard sampleRate == audioConfiguration.sampleRate else {
+            throw CohereNativeAudioError.unsupportedFormat
+        }
+
+        // The encoder accepts at most `maxClipDuration` seconds, so longer
+        // dictation is split at the quietest point near each clip limit and
+        // the chunk transcripts are joined.
+        let chunkRanges = Self.chunkRanges(
+            for: audioSamples,
             sampleRate: sampleRate,
-            bootstrap: bootstrap,
-            preparedState: preparedState,
-            eosTokenID32: eosTokenID32,
-            noSpeechTokenID32: noSpeechTokenID32,
-            requestedMaxNewTokens: requestedMaxNewTokens
+            maxClipDuration: audioConfiguration.maxClipDuration,
+            boundarySearchDuration: audioConfiguration.overlapDuration
+        )
+        let chunkResults = try chunkRanges.map { range in
+            try transcribe(
+                audioSamples: Array(audioSamples[range]),
+                bootstrap: bootstrap,
+                preparedState: preparedState,
+                eosTokenID32: eosTokenID32,
+                noSpeechTokenID32: noSpeechTokenID32,
+                requestedMaxNewTokens: requestedMaxNewTokens
+            )
+        }
+
+        return Self.merge(
+            chunkResults,
+            separator: CohereNativePromptBuilder.requiresLeadingSpace(language: language) ? " " : ""
         )
     }
 
     private func transcribe(
         audioSamples: [Float],
-        sampleRate: Int,
         bootstrap: CohereNativeBootstrap,
         preparedState: CohereNativePreparedState,
         eosTokenID32: Int32,
         noSpeechTokenID32: Int32?,
         requestedMaxNewTokens: Int?
     ) throws -> CohereNativeGenerationResult {
-        guard sampleRate == bootstrap.config.audioConfiguration.sampleRate else {
-            throw CohereNativeAudioError.unsupportedFormat
-        }
-
-        let maximumSampleCount = Int(
-            Double(bootstrap.config.audioConfiguration.sampleRate) * bootstrap.config.audioConfiguration.maxClipDuration
-        )
-        let audioWasTruncated = audioSamples.count > maximumSampleCount
-        let clippedAudio = audioWasTruncated ? Array(audioSamples.prefix(maximumSampleCount)) : audioSamples
-
         let inputFeatures = bootstrap.featureExtractor
-            .extractLogMelFeatures(from: clippedAudio)
+            .extractLogMelFeatures(from: audioSamples)
             .expandedDimensions(axis: 0)
             .asType(preparedState.model.encoder.subsampling.computeDType)
         let (encoderHiddenStates, encodedLengths) = preparedState.model.encode(
@@ -208,7 +213,7 @@ actor CohereNativeRuntime {
         let maxSequenceLength = bootstrap.config.decoder.config.maxSequenceLength
         let availableNewTokens = max(1, maxSequenceLength - decodedTokenIDs.count)
         let defaultMaxNewTokens = Self.recommendedMaxNewTokens(
-            audioSampleCount: clippedAudio.count,
+            audioSampleCount: audioSamples.count,
             sampleRate: bootstrap.config.audioConfiguration.sampleRate,
             promptTokenCount: decodedTokenIDs.count,
             maxSequenceLength: maxSequenceLength
@@ -217,8 +222,6 @@ actor CohereNativeRuntime {
         decodedTokenIDs.reserveCapacity(promptTokenIDs.count + maxNewTokens)
 
         var stopReason: CohereNativeGenerationStopReason = .maxNewTokens
-        var stopTokenID: Int?
-        var lastLogitsShape = preparedState.summary.decoderLogitsShape
         let decoderCache = preparedState.decoderCache
         decoderCache.resetForTranscription()
         var currentLogits: MLXArray?
@@ -232,7 +235,6 @@ actor CohereNativeRuntime {
         )
         if let currentLogits {
             eval(currentLogits, decoderCache.arraysForEval())
-            lastLogitsShape = currentLogits.shape
         }
 
         guard var currentLogits else {
@@ -245,13 +247,11 @@ actor CohereNativeRuntime {
 
             if nextTokenID == eosTokenID32 {
                 stopReason = .endOfText
-                stopTokenID = Int(nextTokenID)
                 break
             }
 
             if let noSpeechTokenID32, decodedTokenIDs.count == promptTokenIDs.count, nextTokenID == noSpeechTokenID32 {
                 stopReason = .noSpeech
-                stopTokenID = Int(nextTokenID)
                 break
             }
 
@@ -266,7 +266,6 @@ actor CohereNativeRuntime {
                     applyLogSoftmax: false
                 )
                 eval(currentLogits, decoderCache.arraysForEval())
-                lastLogitsShape = currentLogits.shape
             }
         }
 
@@ -277,12 +276,77 @@ actor CohereNativeRuntime {
         return CohereNativeGenerationResult(
             text: text,
             generatedTokenIDs: generatedTokenIDs,
-            stopTokenID: stopTokenID,
-            stopReason: stopReason,
-            encoderOutputShape: encoderHiddenStates.shape,
-            lastLogitsShape: lastLogitsShape,
-            audioWasTruncated: audioWasTruncated
+            stopReason: stopReason
         )
+    }
+
+    private static func merge(
+        _ results: [CohereNativeGenerationResult],
+        separator: String
+    ) -> CohereNativeGenerationResult {
+        guard results.count > 1 else {
+            return results[0]
+        }
+
+        let stopReason: CohereNativeGenerationStopReason
+        if results.contains(where: { $0.stopReason == .maxNewTokens }) {
+            stopReason = .maxNewTokens
+        } else if results.allSatisfy({ $0.stopReason == .noSpeech }) {
+            stopReason = .noSpeech
+        } else {
+            stopReason = .endOfText
+        }
+
+        return CohereNativeGenerationResult(
+            text: results.map(\.text).filter { !$0.isEmpty }.joined(separator: separator),
+            generatedTokenIDs: results.flatMap(\.generatedTokenIDs),
+            stopReason: stopReason
+        )
+    }
+
+    /// Splits audio into clips no longer than `maxClipDuration`, cutting each
+    /// one at the quietest 20 ms frame within the final `boundarySearchDuration`
+    /// seconds so words are not split across clips.
+    static func chunkRanges(
+        for samples: [Float],
+        sampleRate: Int,
+        maxClipDuration: Double,
+        boundarySearchDuration: Double
+    ) -> [Range<Int>] {
+        let maxChunkLength = Int(Double(sampleRate) * maxClipDuration)
+        guard maxChunkLength > 0, samples.count > maxChunkLength else {
+            return [0 ..< samples.count]
+        }
+
+        let frameLength = max(1, sampleRate / 50)
+        let searchLength = min(maxChunkLength / 2, max(0, Int(Double(sampleRate) * boundarySearchDuration)))
+        var ranges: [Range<Int>] = []
+        var start = 0
+
+        while samples.count - start > maxChunkLength {
+            let searchEnd = start + maxChunkLength
+            var cut = searchEnd
+            var quietestEnergy = Float.infinity
+            var frameStart = searchEnd - searchLength
+
+            while frameStart + frameLength <= searchEnd {
+                var energy: Float = 0
+                for sample in samples[frameStart ..< frameStart + frameLength] {
+                    energy += sample * sample
+                }
+                if energy <= quietestEnergy {
+                    quietestEnergy = energy
+                    cut = frameStart + frameLength / 2
+                }
+                frameStart += frameLength
+            }
+
+            ranges.append(start ..< cut)
+            start = cut
+        }
+
+        ranges.append(start ..< samples.count)
+        return ranges
     }
 
     func clearPreparedBootstraps() {

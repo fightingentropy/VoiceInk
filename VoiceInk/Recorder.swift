@@ -214,9 +214,14 @@ class Recorder: NSObject, ObservableObject {
         lastPublishedAverage = 0
         lastPublishedPeak = 0
 
+        let mediaController = mediaController
+        let playbackController = playbackController
         audioRestorationTask = Task {
-            await mediaController.unmuteSystemAudio()
-            await playbackController.resumeMedia()
+            // Each waits out the resumption delay itself, so run them together
+            // rather than paying the delay twice.
+            async let unmute: Void = mediaController.unmuteSystemAudio()
+            async let resume: Void = playbackController.resumeMedia()
+            _ = await (unmute, resume)
         }
         deviceManager.isRecordingActive = false
     }

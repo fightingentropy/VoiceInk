@@ -92,8 +92,8 @@ enum SystemResourceGuard {
         let recommendedFallback = severity >= fallbackThreshold
 
         let message: String?
-        if recommendedFallback {
-            message = "Your Mac is thermally stressed (\(severity.userFacingLabel)). Consider switching to Apple Speech for this session — it runs cooler."
+        if recommendedFallback && workload != .light {
+            message = "Your Mac is thermally stressed (\(severity.userFacingLabel)). Consider switching to a cloud model for this session to take load off your Mac."
         } else if severity >= warnThreshold {
             message = "Mac thermal state is \(severity.userFacingLabel). Transcription latency may be elevated."
         } else if lowPowerMode {

@@ -38,6 +38,29 @@ enum EphemeralTranscriptionPolicy {
         return discarded
     }
 
+    /// Deletes recordings left behind by a crash or force-quit. Files modified
+    /// after `cutoff` are kept, because another running copy of the app (such
+    /// as the test host) shares this directory and may be recording into it.
+    @discardableResult
+    static func discardStrayRecordings(
+        in directory: URL,
+        modifiedBefore cutoff: Date = Date().addingTimeInterval(-60),
+        fileManager: FileManager = .default
+    ) -> Int {
+        let recordingURLs = (try? fileManager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey]
+        )) ?? []
+        return recordingURLs.filter { recordingURL in
+            let modificationDate = try? recordingURL.resourceValues(forKeys: [.contentModificationDateKey])
+                .contentModificationDate
+            guard let modificationDate, modificationDate < cutoff else {
+                return false
+            }
+            return discardRecording(at: recordingURL, fileManager: fileManager)
+        }.count
+    }
+
     @discardableResult
     static func discardRecording(
         at url: URL,

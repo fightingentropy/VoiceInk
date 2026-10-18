@@ -186,7 +186,12 @@ class HotkeyManager: ObservableObject {
             NSEvent.removeMonitor(monitor)
             localEventMonitor.value = nil
         }
-        
+
+        // KeyboardShortcuts appends handlers on every onKeyDown/onKeyUp call,
+        // so drop the previous ones before re-registering.
+        KeyboardShortcuts.removeHandler(for: .toggleMiniRecorder)
+        KeyboardShortcuts.removeHandler(for: .toggleMiniRecorder2)
+
         resetKeyStates()
     }
     

@@ -36,6 +36,35 @@ struct EphemeralTranscriptionPolicyTests {
     }
 
     @Test
+    func strayRecordingsFromPreviousSessionAreDiscarded() throws {
+        let fileManager = FileManager.default
+        let directory = fileManager.temporaryDirectory
+            .appendingPathComponent("VoiceInkStrayRecordingTests-\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: directory) }
+
+        let strayURLs = ["crashed.wav", "transcribed_import.wav"].map(directory.appendingPathComponent)
+        let staleDate = Date().addingTimeInterval(-3_600)
+        for strayURL in strayURLs {
+            try Data("audio".utf8).write(to: strayURL)
+            try fileManager.setAttributes([.modificationDate: staleDate], ofItemAtPath: strayURL.path)
+        }
+        let liveRecordingURL = directory.appendingPathComponent("in-progress.wav")
+        try Data("audio".utf8).write(to: liveRecordingURL)
+
+        #expect(EphemeralTranscriptionPolicy.discardStrayRecordings(in: directory, fileManager: fileManager) == 2)
+        #expect(try fileManager.contentsOfDirectory(atPath: directory.path) == ["in-progress.wav"])
+    }
+
+    @Test
+    func strayRecordingCleanupToleratesMissingDirectory() {
+        let missingDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VoiceInkMissingRecordings-\(UUID().uuidString)", isDirectory: true)
+
+        #expect(EphemeralTranscriptionPolicy.discardStrayRecordings(in: missingDirectory) == 0)
+    }
+
+    @Test
     func discardedRecordingReferenceIsCleared() throws {
         let fileManager = FileManager.default
         let directory = fileManager.temporaryDirectory

@@ -329,6 +329,43 @@ struct CohereNativeFoundationTests {
     }
 
     @Test
+    func nativeRuntimeKeepsClipLengthAudioInOneChunk() {
+        let sampleCount = 35 * 16_000
+        let ranges = CohereNativeRuntime.chunkRanges(
+            for: [Float](repeating: 0.1, count: sampleCount),
+            sampleRate: 16_000,
+            maxClipDuration: 35,
+            boundarySearchDuration: 5
+        )
+
+        #expect(ranges == [0 ..< sampleCount])
+    }
+
+    @Test
+    func nativeRuntimeSplitsLongAudioAtQuietestPointNearClipLimit() {
+        let sampleRate = 16_000
+        var samples = [Float](repeating: 0.5, count: 80 * sampleRate)
+        let silentGap = (32 * sampleRate) ..< (32 * sampleRate + sampleRate / 10)
+        for index in silentGap {
+            samples[index] = 0
+        }
+
+        let ranges = CohereNativeRuntime.chunkRanges(
+            for: samples,
+            sampleRate: sampleRate,
+            maxClipDuration: 35,
+            boundarySearchDuration: 5
+        )
+
+        #expect(ranges.count == 3)
+        #expect(ranges.first?.lowerBound == 0)
+        #expect(ranges.last?.upperBound == samples.count)
+        #expect(zip(ranges, ranges.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound })
+        #expect(ranges.allSatisfy { $0.count <= 35 * sampleRate })
+        #expect(silentGap.contains(ranges[0].upperBound))
+    }
+
+    @Test
     func nativeRuntimeRecommendedTokenBudgetRespectsSequenceLimit() {
         let budget = CohereNativeRuntime.recommendedMaxNewTokens(
             audioSampleCount: 40 * 16_000,

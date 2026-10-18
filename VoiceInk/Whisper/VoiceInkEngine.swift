@@ -62,10 +62,17 @@ class VoiceInkEngine: NSObject, ObservableObject {
         super.init()
 
         setupNotifications()
-        createRecordingsDirectoryIfNeeded()
+        prepareRecordingsDirectory()
     }
 
-    private func createRecordingsDirectoryIfNeeded() {
+    private func prepareRecordingsDirectory() {
+        // Nothing is recording yet, so anything here was left by a crash or
+        // force-quit and must not outlive the session.
+        let discardedCount = EphemeralTranscriptionPolicy.discardStrayRecordings(in: recordingsDirectory)
+        if discardedCount > 0 {
+            logger.notice("Discarded \(discardedCount, privacy: .public) stray recording(s) from a previous session")
+        }
+
         do {
             try AppStoragePaths.createDirectoryIfNeeded(at: recordingsDirectory)
         } catch {
