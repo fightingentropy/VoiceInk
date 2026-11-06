@@ -12,9 +12,14 @@ struct CloudModelCardView: View {
     @State private var apiKey = ""
     @State private var isKeySaved = false
     @State private var isConfiguredState: Bool = false
+    @State private var harnessState: HarnessLoginState?
 
     private var isConfigured: Bool {
         APIKeyManager.shared.hasAPIKey(forProvider: providerKey)
+    }
+
+    private var usesHarnessLogin: Bool {
+        model.provider.usesHarnessLogin
     }
 
     private var providerKey: String {
@@ -24,191 +29,206 @@ struct CloudModelCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Main card content
-            HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: Spacing.l) {
+                VStack(alignment: .leading, spacing: Spacing.s) {
                     headerSection
                     metadataSection
                     descriptionSection
+                    ModelMetricsRow(speed: model.speed, accuracy: model.accuracy)
+                        .padding(.top, Spacing.xxs)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 
                 actionSection
             }
-            .padding(16)
+            .padding(Spacing.card)
             
             // Expandable configuration section
             if isExpanded {
-                Divider()
-                    .padding(.horizontal, 16)
+                MonochromeDivider()
+                    .padding(.horizontal, Spacing.card)
                 
                 configurationSection
-                    .padding(16)
+                    .padding(Spacing.card)
             }
         }
-        .background(CardBackground(isSelected: isCurrent))
+        .surfaceCard(isSelected: isCurrent)
         .onAppear {
-            loadSavedAPIKey()
-            isConfiguredState = isConfigured
+            if usesHarnessLogin {
+                refreshHarnessState()
+            } else {
+                loadSavedAPIKey()
+                isConfiguredState = isConfigured
+            }
         }
     }
     
     private var headerSection: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(model.displayName)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color(.labelColor))
-            
+        ModelCardHeader(title: model.displayName) {
             statusBadge
-            
-            Spacer()
         }
     }
     
+    @ViewBuilder
     private var statusBadge: some View {
-        Group {
-            if isCurrent {
-                Text("Default")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(MonochromeStyle.primaryText)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(MonochromeStyle.raisedFill))
-            } else if isConfiguredState {
-                Text("Configured")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(.quaternary))
-            } else {
-                Text("Setup Required")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(.quaternary))
-            }
+        if usesHarnessLogin, !isCurrent {
+            StatusBadge(
+                text: harnessStatusText,
+                systemImage: harnessState == .signedIn ? "checkmark" : nil,
+                style: harnessState == .signedIn ? .positive : .neutral
+            )
+        } else if isCurrent {
+            StatusBadge(text: "Default", systemImage: "checkmark", style: .prominent)
+        } else if isConfiguredState {
+            StatusBadge(text: "Configured", style: .positive)
+        } else {
+            StatusBadge(text: "Setup Required")
         }
     }
     
     private var metadataSection: some View {
-        HStack(spacing: 12) {
-            // Provider
-            Label(model.provider.rawValue, systemImage: "cloud")
-                .font(.system(size: 11))
-                .foregroundColor(Color(.secondaryLabelColor))
-                .lineLimit(1)
-            
-            // Language
-            Label(model.language, systemImage: "globe")
-                .font(.system(size: 11))
-                .foregroundColor(Color(.secondaryLabelColor))
-                .lineLimit(1)
-
-            // Speed
-            HStack(spacing: 3) {
-                Text("Speed")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(Color(.secondaryLabelColor))
-                progressDotsWithNumber(value: model.speed * 10)
-            }
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-
-            // Accuracy
-            HStack(spacing: 3) {
-                Text("Accuracy")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(Color(.secondaryLabelColor))
-                progressDotsWithNumber(value: model.accuracy * 10)
-            }
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+        HStack(spacing: Spacing.l) {
+            ModelMetaLabel(text: model.provider.rawValue, systemImage: usesHarnessLogin ? "terminal" : "cloud")
+            ModelMetaLabel(text: model.language, systemImage: "globe")
         }
-        .lineLimit(1)
     }
     
     private var descriptionSection: some View {
-        Text(model.description)
-            .font(.system(size: 11))
-            .foregroundColor(Color(.secondaryLabelColor))
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 4)
+        ModelDescriptionText(text: model.description)
     }
     
     private var actionSection: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Spacing.xs) {
             if isCurrent {
-                Text("Default Model")
-                    .font(.system(size: 12))
-                    .foregroundColor(Color(.secondaryLabelColor))
+                EmptyView()
             } else if isConfiguredState {
-                Button(action: setDefaultAction) {
-                    Text("Set as Default")
-                        .font(.system(size: 12))
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                Button("Set as Default", action: setDefaultAction)
+                    .buttonStyle(.primaryAction(size: .small))
             } else {
                 Button(action: {
                     withAnimation(.interpolatingSpring(stiffness: 170, damping: 20)) {
                         isExpanded.toggle()
                     }
                 }) {
-                    HStack(spacing: 4) {
-                        Text("Configure")
-                        Image(systemName: "gear")
-                    }
-                    .font(.system(size: 12, weight: .medium))
+                    Label(isExpanded ? "Close" : "Configure", systemImage: isExpanded ? "chevron.up" : "gearshape")
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.secondaryAction(size: .small))
             }
             
-            if isConfiguredState {
-                Menu {
+            if isConfiguredState && !usesHarnessLogin {
+                ModelOverflowMenu {
                     Button {
                         clearAPIKey()
                     } label: {
                         Label("Remove API Key", systemImage: "trash")
                     }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 14))
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .frame(width: 20, height: 20)
             }
         }
     }
     
+    @ViewBuilder
     private var configurationSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("API Key Configuration")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color(.labelColor))
+        if usesHarnessLogin {
+            harnessConfigurationSection
+        } else {
+            apiKeyConfigurationSection
+        }
+    }
+
+    private var harnessConfigurationSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            HStack(spacing: Spacing.m) {
+                IconTile(systemName: "terminal")
+
+                Text("Uses your \(model.provider.rawValue) sign-in")
+                    .font(.rowTitleEmphasized)
+                    .foregroundStyle(MonochromeStyle.primaryText)
+            }
+
+            Text(LocalizedStringKey(harnessSetupInstructions))
+                .font(.rowDetail)
+                .foregroundStyle(MonochromeStyle.secondaryText)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button(action: refreshHarnessState) {
+                Label("Check Again", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(.secondaryAction(size: .small))
+        }
+    }
+
+    private var harnessSetupInstructions: String {
+        switch model.provider {
+        case .claudeCode:
+            return "Install Claude Code, run `claude` in Terminal and sign in with your Claude account. VoiceInk reads that sign-in from your Keychain and asks Claude Code to renew it when it runs out; it never changes it."
+        case .codex:
+            return "Open Codex (or run `codex login`) and sign in with ChatGPT. VoiceInk reads that sign-in from ~/.codex/auth.json and never changes it."
+        default:
+            return ""
+        }
+    }
+
+    private var harnessStatusText: String {
+        switch harnessState {
+        case .signedIn:
+            return "Signed In"
+        case .renewing:
+            return "Renewing Sign-In"
+        case .expired:
+            return "Sign-In Expired"
+        case .notSignedIn:
+            return "Not Signed In"
+        case nil:
+            return "Checking…"
+        }
+    }
+
+    private func refreshHarnessState() {
+        let provider = model.provider
+        Task {
+            let state: HarnessLoginState
+            switch provider {
+            case .claudeCode:
+                state = await ClaudeCodeLogin.shared.state()
+            default:
+                state = CodexLogin.state()
+            }
+            harnessState = state
+            // An expired Claude Code sign-in is renewable, so it still counts
+            // as set up; the dictation path renews it in the background.
+            isConfiguredState = state != .notSignedIn
+
+            if provider == .claudeCode, state == .expired {
+                harnessState = .renewing
+                let renewed = await ClaudeCodeLogin.shared.renew()
+                harnessState = renewed ? .signedIn : .expired
+            }
+        }
+    }
+
+    private var apiKeyConfigurationSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            Text("API Key")
+                .font(.rowTitleEmphasized)
+                .foregroundStyle(MonochromeStyle.primaryText)
             
-            HStack(spacing: 8) {
+            HStack(spacing: Spacing.s) {
                 SecureField("Enter your \(model.provider.rawValue) API key", text: $apiKey)
-                    .textFieldStyle(.roundedBorder)
+                    .appTextField()
                 
                 Button(action: saveAPIKey) {
-                    HStack(spacing: 4) {
-                        Image(systemName: isKeySaved ? "checkmark" : "checkmark.shield")
-                        Text("Save")
-                    }
-                    .font(.system(size: 12, weight: .medium))
+                    Label("Save", systemImage: isKeySaved ? "checkmark" : "checkmark.shield")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.primaryAction)
                 .disabled(apiKey.isEmpty)
             }
             
             if isKeySaved {
-                Text("API key saved.")
-                    .font(.caption)
-                    .foregroundColor(MonochromeStyle.primaryText)
+                Label("API key saved", systemImage: "checkmark.circle.fill")
+                    .font(.rowDetail)
+                    .foregroundStyle(MonochromeStyle.secondaryText)
             }
         }
     }

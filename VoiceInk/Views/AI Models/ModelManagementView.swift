@@ -13,18 +13,10 @@ struct ModelManagementView: View {
     @State private var deleteActionClosure: () -> Void = {}
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                modelPreferencesSection
-                availableModelsSection
-            }
-            .padding(.horizontal, 28)
-            .padding(.top, 24)
-            .padding(.bottom, 32)
-            .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity, alignment: .center)
+        VStack(alignment: .leading, spacing: Spacing.section) {
+            modelPreferencesSection
+            availableModelsSection
         }
-        .frame(minWidth: 600, minHeight: 500)
         .alert(isPresented: $isShowingDeleteAlert) {
             Alert(
                 title: Text(alertTitle),
@@ -34,39 +26,32 @@ struct ModelManagementView: View {
             )
         }
     }
-    
+
     private var modelPreferencesSection: some View {
-        VStack(spacing: 0) {
+        SettingsSection("Dictation") {
             defaultModelSection
 
-            MonochromeDivider()
-                .padding(.horizontal, 14)
+            MonochromeDivider(inset: Spacing.iconRowInset)
 
             languageSelectionSection
         }
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.75)
-        }
-        .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
     }
 
     private var defaultModelSection: some View {
-        HStack(spacing: 8) {
-            Text("Default Model")
-                .font(.system(size: 13, weight: .regular, design: .rounded))
-                .fontWidth(.condensed)
-                .foregroundStyle(.secondary)
-            Spacer()
+        SettingsRow(
+            icon: "waveform",
+            title: "Default model",
+            subtitle: "Used for every dictation"
+        ) {
             Text(transcriptionModelManager.currentTranscriptionModel?.displayName ?? "No model selected")
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .fontWidth(.condensed)
+                .font(.rowTitleEmphasized)
+                .foregroundStyle(
+                    transcriptionModelManager.currentTranscriptionModel == nil
+                        ? MonochromeStyle.secondaryText
+                        : MonochromeStyle.primaryText
+                )
                 .lineLimit(1)
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 48)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var languageSelectionSection: some View {
@@ -77,31 +62,28 @@ struct ModelManagementView: View {
     }
     
     private var availableModelsSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("Models")
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    .fontWidth(.condensed)
-                
-                Spacer()
-                
-                Button(action: {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        isShowingSettings.toggle()
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            SectionHeader(title: isShowingSettings ? "Formatting" : "Available models") {
+                Picker("View", selection: Binding(
+                    get: { isShowingSettings },
+                    set: { newValue in
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isShowingSettings = newValue
+                        }
                     }
-                }) {
-                    Image(systemName: "gear")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(isShowingSettings ? MonochromeStyle.primaryText : MonochromeStyle.secondaryText)
+                )) {
+                    Text("Models").tag(false)
+                    Text("Formatting").tag(true)
                 }
-                .buttonStyle(.borderless)
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .fixedSize()
             }
-            .padding(.bottom, 12)
-            
+
             if isShowingSettings {
                 ModelSettingsView(whisperPrompt: whisperPrompt)
             } else {
-                VStack(spacing: 12) {
+                VStack(spacing: Spacing.m) {
                     ForEach(displayedModels, id: \.id) { model in
                         ModelCardRowView(
                             model: model,
@@ -127,14 +109,15 @@ struct ModelManagementView: View {
                 }
             }
         }
-        .padding()
     }
 
     private var displayedModels: [any TranscriptionModel] {
         let preferredOrder = [
             "cohere-transcribe-03-2026-local",
             "gpt-live-transcribe",
-            "xai-stt"
+            "xai-stt",
+            "claude-code-voice",
+            "codex-dictation"
         ]
         let currentModelName = transcriptionModelManager.currentTranscriptionModel?.name
         

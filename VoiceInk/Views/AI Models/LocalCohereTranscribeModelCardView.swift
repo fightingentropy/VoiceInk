@@ -53,161 +53,104 @@ struct LocalCohereTranscribeModelCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: Spacing.l) {
+                VStack(alignment: .leading, spacing: Spacing.s) {
                     headerSection
                     metadataSection
                     descriptionSection
+                    ModelMetricsRow(speed: model.speed, accuracy: model.accuracy)
+                        .padding(.top, Spacing.xxs)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 actionSection
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-            .padding(.bottom, isDownloading ? 8 : 16)
+            .padding(.horizontal, Spacing.card)
+            .padding(.top, Spacing.card)
+            .padding(.bottom, isDownloading ? Spacing.m : Spacing.card)
 
             if isDownloading {
                 ProgressView(value: downloadFraction)
-                    .progressViewStyle(LinearProgressViewStyle())
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
+                    .progressViewStyle(.linear)
+                    .tint(MonochromeStyle.primaryText)
+                    .padding(.horizontal, Spacing.card)
+                    .padding(.bottom, Spacing.card)
             }
 
             if let errorMessage = downloadState.errorMessage {
-                Divider()
-                    .padding(.horizontal, 16)
+                MonochromeDivider()
+                    .padding(.horizontal, Spacing.card)
 
-                Text(errorMessage)
-                    .font(.caption)
-                    .foregroundColor(MonochromeStyle.secondaryText)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
+                Label(errorMessage, systemImage: "exclamationmark.triangle")
+                    .font(.rowDetail)
+                    .foregroundStyle(MonochromeStyle.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(Spacing.card)
             }
         }
-        .background(CardBackground(isSelected: isCurrent))
+        .surfaceCard(isSelected: isCurrent)
     }
 
     private var headerSection: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(model.displayName)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Color(.labelColor))
-
+        ModelCardHeader(title: model.displayName) {
             statusBadge
-
-            Spacer()
         }
     }
 
+    @ViewBuilder
     private var statusBadge: some View {
-        Group {
-            if isCurrent {
-                badge("Default", isProminent: true)
-            } else if isDownloading {
-                badge("Downloading")
-            } else if isDownloaded {
-                badge("Downloaded")
-            } else {
-                EmptyView()
-            }
+        if isCurrent {
+            StatusBadge(text: "Default", systemImage: "checkmark", style: .prominent)
+        } else if isDownloading {
+            StatusBadge(text: "Downloading")
+        } else if isDownloaded {
+            StatusBadge(text: "Downloaded", style: .positive)
         }
-    }
-
-    private func badge(_ label: String, isProminent: Bool = false) -> some View {
-        Text(label)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(isProminent ? AnyShapeStyle(MonochromeStyle.primaryText) : AnyShapeStyle(MonochromeStyle.secondaryText))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(
-                Capsule().fill(isProminent ? AnyShapeStyle(MonochromeStyle.raisedFill) : AnyShapeStyle(MonochromeStyle.subtleFill))
-            )
     }
 
     private var metadataSection: some View {
-        HStack(spacing: 12) {
-            Label(model.provider.rawValue, systemImage: "cpu")
-                .font(.system(size: 11))
-                .foregroundColor(Color(.secondaryLabelColor))
-                .lineLimit(1)
-
-            Label(model.language, systemImage: "globe")
-                .font(.system(size: 11))
-                .foregroundColor(Color(.secondaryLabelColor))
-                .lineLimit(1)
-
-            Label(model.size, systemImage: "internaldrive")
-                .font(.system(size: 11))
-                .foregroundColor(Color(.secondaryLabelColor))
-                .lineLimit(1)
-
-            HStack(spacing: 3) {
-                Text("Speed")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(Color(.secondaryLabelColor))
-                progressDotsWithNumber(value: model.speed * 10)
-            }
-            .fixedSize(horizontal: true, vertical: false)
-
-            HStack(spacing: 3) {
-                Text("Accuracy")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(Color(.secondaryLabelColor))
-                progressDotsWithNumber(value: model.accuracy * 10)
-            }
-            .fixedSize(horizontal: true, vertical: false)
+        HStack(spacing: Spacing.l) {
+            ModelMetaLabel(text: model.provider.rawValue, systemImage: "cpu")
+            ModelMetaLabel(text: model.language, systemImage: "globe")
+            ModelMetaLabel(text: model.size, systemImage: "internaldrive")
         }
-        .lineLimit(1)
     }
 
     private var descriptionSection: some View {
-        Text(model.description)
-            .font(.system(size: 11))
-            .foregroundColor(Color(.secondaryLabelColor))
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 4)
+        ModelDescriptionText(text: model.description)
     }
 
     private var actionSection: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Spacing.xs) {
             if isCurrent {
-                Text("Default Model")
-                    .font(.system(size: 12))
-                    .foregroundColor(Color(.secondaryLabelColor))
+                EmptyView()
             } else if isDownloaded {
-                Button(action: setDefaultAction) {
-                    Text("Set as Default")
-                        .font(.system(size: 12))
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                Button("Set as Default", action: setDefaultAction)
+                    .buttonStyle(.primaryAction(size: .small))
             } else {
                 Button {
                     Task {
                         await nativeModelManager.downloadModelIfNeeded()
                     }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Spacing.xs) {
                         if isDownloading {
                             ProgressView()
-                                .scaleEffect(0.7)
+                                .controlSize(.mini)
                                 .frame(width: 12, height: 12)
                         } else {
-                            Image(systemName: "arrow.down.circle")
+                            Image(systemName: "arrow.down")
                         }
                         Text(downloadButtonLabel)
+                            .monospacedDigit()
                     }
-                    .font(.system(size: 12, weight: .medium))
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(.primaryAction(size: .small))
                 .disabled(isDownloading)
             }
 
             if modelDirectoryURL != nil {
-                Menu {
+                ModelOverflowMenu {
                     if isAppManaged {
                         Button(action: deleteAction) {
                             Label("Delete Model", systemImage: "trash")
@@ -221,13 +164,7 @@ struct LocalCohereTranscribeModelCardView: View {
                             Label("Show in Finder", systemImage: "folder")
                         }
                     }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 14))
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .frame(width: 20, height: 20)
             }
         }
     }

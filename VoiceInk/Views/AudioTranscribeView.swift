@@ -23,26 +23,22 @@ struct AudioTranscribeView: View {
     }
     
     var body: some View {
-        ZStack {
-            Color(NSColor.controlBackgroundColor)
-                .ignoresSafeArea()
-            
-            VStack(spacing: 0) {
-                if transcriptionManager.isProcessing {
-                    processingView
-                } else {
-                    dropZoneView
-                }
-                
-                Divider()
-                    .padding(.vertical)
-                
-                // Show current transcription result
-                if let transcription = transcriptionManager.currentTranscription {
-                    TranscriptionResultView(transcription: transcription)
-                }
+        VStack(alignment: .leading, spacing: Spacing.xl) {
+            if transcriptionManager.isProcessing {
+                processingView
+            } else {
+                dropZoneView
+            }
+
+            // Show current transcription result
+            if let transcription = transcriptionManager.currentTranscription {
+                TranscriptionResultView(transcription: transcription)
+            } else {
+                Spacer(minLength: 0)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .contentShape(Rectangle())
         .onDrop(of: [.fileURL, .data, .audio, .movie], isTargeted: $isDropTargeted) { providers in
             if !transcriptionManager.isProcessing && !isAudioFileSelected {
                 handleDroppedFile(providers)
@@ -68,92 +64,108 @@ struct AudioTranscribeView: View {
     }
     
     private var dropZoneView: some View {
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: Spacing.m) {
             if isAudioFileSelected {
-                VStack(spacing: 16) {
-                    Text("Audio file selected: \(selectedAudioURL?.lastPathComponent ?? "")")
-                        .font(.headline)
+                selectedFileCard
+            } else {
+                let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                VStack(spacing: Spacing.l) {
+                    IconTile(systemName: "arrow.down.doc", size: 52, isProminent: isDropTargeted)
 
-                    if !canTranscribeSelectedAudioFile, let currentTranscriptionModel {
-                        Text("\(currentTranscriptionModel.displayName) only supports live recorder transcription.")
-                            .font(.subheadline)
+                    VStack(spacing: Spacing.xs) {
+                        Text("Drop an audio or video file here")
+                            .font(.cardTitle)
+
+                        Text("or choose one from your Mac")
+                            .font(.rowDetail)
                             .foregroundStyle(.secondary)
                     }
-                    
-                    // Action Buttons in a row
-                    HStack(spacing: 12) {
-                        Button("Start Transcription") {
-                            if let url = selectedAudioURL {
-                                transcriptionManager.startProcessing(
-                                    url: url,
-                                    modelContext: modelContext,
-                                    engine: engine
-                                )
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!canTranscribeSelectedAudioFile)
-                        
-                        Button("Choose Different File") {
-                            selectedAudioURL = nil
-                            isAudioFileSelected = false
-                        }
-                        .buttonStyle(.bordered)
+
+                    Button("Choose File…") {
+                        selectFile()
                     }
+                    .buttonStyle(.secondaryAction)
                 }
-                .padding()
-            } else {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color(.windowBackgroundColor).opacity(0.4))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(
-                                    style: StrokeStyle(
-                                        lineWidth: 2,
-                                        dash: [8]
-                                    )
-                                )
-                                .foregroundColor(isDropTargeted ? .blue : .gray.opacity(0.5))
-                        )
-                    
-                    VStack(spacing: 16) {
-                        Image(systemName: "arrow.down.doc")
-                            .font(.system(size: 32))
-                            .foregroundColor(isDropTargeted ? .blue : .gray)
-                        
-                        Text("Drop audio or video file here")
-                            .font(.headline)
-                        
-                        Text("or")
-                            .foregroundColor(.secondary)
-                        
-                        Button("Choose File") {
-                            selectFile()
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    .padding(32)
-                }
-                .frame(height: 200)
-                .padding(.horizontal)
+                .frame(maxWidth: .infinity)
+                .frame(height: 260)
+                .background(shape.fill(isDropTargeted ? MonochromeStyle.selectedCardFill : MonochromeStyle.insetFill))
+                .overlay(
+                    shape.strokeBorder(
+                        isDropTargeted ? Color.primary.opacity(0.55) : Color.primary.opacity(0.18),
+                        style: StrokeStyle(lineWidth: 1.5, dash: [7, 6])
+                    )
+                )
+                .animation(.easeOut(duration: 0.15), value: isDropTargeted)
             }
             
             Text("Supported formats: WAV, MP3, M4A, AIFF, MP4, MOV, AAC, FLAC, CAF, AMR, OGG, OPUS, 3GP")
-                .font(.caption)
-                .foregroundColor(.secondary)
+                .font(.metaLabel)
+                .foregroundStyle(MonochromeStyle.tertiaryText)
+                .padding(.horizontal, Spacing.xxs)
         }
-        .padding()
+    }
+
+    private var selectedFileCard: some View {
+        HStack(alignment: .top, spacing: 14) {
+            IconTile(systemName: "waveform", size: 44, isProminent: true)
+
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(selectedAudioURL?.lastPathComponent ?? "")
+                        .font(.cardTitle)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+
+                    if !canTranscribeSelectedAudioFile, let currentTranscriptionModel {
+                        Text("\(currentTranscriptionModel.displayName) only supports live recorder transcription.")
+                            .font(.rowDetail)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Ready to transcribe")
+                            .font(.rowDetail)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                // Action Buttons in a row
+                HStack(spacing: Spacing.s) {
+                    Button("Start Transcription") {
+                        if let url = selectedAudioURL {
+                            transcriptionManager.startProcessing(
+                                url: url,
+                                modelContext: modelContext,
+                                engine: engine
+                            )
+                        }
+                    }
+                    .buttonStyle(.primaryAction)
+                    .disabled(!canTranscribeSelectedAudioFile)
+                    
+                    Button("Choose Different File") {
+                        selectedAudioURL = nil
+                        isAudioFileSelected = false
+                    }
+                    .buttonStyle(.secondaryAction)
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(Spacing.card)
+        .surfaceCard()
     }
     
     private var processingView: some View {
-        VStack(spacing: 16) {
+        HStack(spacing: 14) {
             ProgressView()
-                .scaleEffect(0.8)
+                .controlSize(.small)
             Text(transcriptionManager.processingPhase.message)
-                .font(.headline)
+                .font(.rowTitleEmphasized)
+            Spacer(minLength: 0)
         }
-        .padding()
+        .padding(Spacing.card)
+        .frame(minHeight: 72)
+        .surfaceCard()
     }
     
     private func selectFile() {

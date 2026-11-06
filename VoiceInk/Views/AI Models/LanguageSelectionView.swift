@@ -60,17 +60,20 @@ struct LanguageSelectionView: View {
             }
     }
     
-    private var languageSelectionSection: some View {
-        HStack(spacing: 8) {
-            Text("Language")
-                .font(.system(size: 13, weight: .regular, design: .rounded))
-                .fontWidth(.condensed)
-                .foregroundStyle(.secondary)
-            Spacer()
+    private var languageSubtitle: String? {
+        guard transcriptionModelManager.currentTranscriptionModel != nil else { return nil }
+        return isMultilingualModel() ? "The language you'll be speaking" : "This model transcribes English only"
+    }
 
+    private var languageSelectionSection: some View {
+        SettingsRow(
+            icon: "globe",
+            title: "Language",
+            subtitle: languageSubtitle
+        ) {
             if let currentModel = transcriptionModelManager.currentTranscriptionModel {
                 if isMultilingualModel() {
-                    Picker("", selection: $selectedLanguage) {
+                    Picker("Language", selection: $selectedLanguage) {
                         ForEach(
                             currentModel.supportedLanguages.sorted(by: {
                                 if $0.key == "auto" { return true }
@@ -83,28 +86,20 @@ struct LanguageSelectionView: View {
                     }
                     .labelsHidden()
                     .pickerStyle(MenuPickerStyle())
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .fontWidth(.condensed)
-                    .controlSize(.small)
                     .fixedSize()
                     .onChange(of: selectedLanguage) { oldValue, newValue in
                         updateLanguage(newValue)
                     }
                 } else {
                     Text("English")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .fontWidth(.condensed)
+                        .font(.rowTitleEmphasized)
                         .onAppear { updateLanguage("en") }
                 }
             } else {
                 Text("No model selected")
-                    .font(.system(size: 13, weight: .regular, design: .rounded))
-                    .fontWidth(.condensed)
+                    .font(.rowTitle)
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 48)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

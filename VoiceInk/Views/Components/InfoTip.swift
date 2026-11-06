@@ -7,9 +7,9 @@ struct InfoTip: View {
     var learnMoreLink: URL?
 
     // Appearance customization
-    var iconName: String = "info.circle.fill"
+    var iconName: String = "info.circle"
     var iconSize: Image.Scale = .medium
-    var iconColor: Color = .primary
+    var iconColor: Color = MonochromeStyle.tertiaryText
     var width: CGFloat = 280
 
     // State
@@ -18,29 +18,29 @@ struct InfoTip: View {
     var body: some View {
         Image(systemName: iconName)
             .imageScale(iconSize)
+            .font(.system(size: 13, weight: .medium))
             .foregroundColor(iconColor)
-            .fontWeight(.semibold)
             .padding(5)
             .contentShape(Rectangle())
             .popover(isPresented: $isShowingTip) {
                 VStack(alignment: .leading, spacing: 0) {
                     if learnMoreLink != nil {
                         Text(message + " ")
-                            .font(.callout)
+                            .font(.rowDetail)
                             .foregroundColor(.secondary)
                         +
                         Text("Learn more")
-                            .font(.callout)
+                            .font(.rowDetail)
                             .foregroundColor(.accentColor)
                     } else {
                         Text(message)
-                            .font(.callout)
+                            .font(.rowDetail)
                             .foregroundColor(.secondary)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(width: width, alignment: .leading)
-                .padding(14)
+                .padding(16)
                 .onTapGesture {
                     if let url = learnMoreLink {
                         NSWorkspace.shared.open(url)

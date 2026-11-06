@@ -8,12 +8,14 @@ struct CustomSoundSettingsView: View {
     @State private var alertMessage = ""
 
     var body: some View {
-        Group {
-            LabeledContent("Start Sound") {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsSubRow(title: "Start sound") {
                 soundControls(for: .start)
             }
 
-            LabeledContent("Stop Sound") {
+            MonochromeDivider()
+
+            SettingsSubRow(title: "Stop sound") {
                 soundControls(for: .stop)
             }
         }
@@ -29,12 +31,14 @@ struct CustomSoundSettingsView: View {
         let isCustom = type == .start ? customSoundManager.isUsingCustomStartSound : customSoundManager.isUsingCustomStopSound
         let fileName = customSoundManager.getSoundDisplayName(for: type)
 
-        HStack(spacing: 8) {
+        HStack(spacing: Spacing.xxs) {
             Text(isCustom ? (fileName ?? "Custom") : "Default")
+                .font(.rowDetail)
                 .foregroundColor(.secondary)
-                .frame(maxWidth: 100, alignment: .leading)
+                .frame(maxWidth: 140, alignment: .trailing)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .padding(.trailing, Spacing.xxs)
 
             Button {
                 if type == .start {
@@ -45,7 +49,7 @@ struct CustomSoundSettingsView: View {
             } label: {
                 Image(systemName: "play.fill")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(MonochromeIconButtonStyle())
             .help("Test")
 
             Button {
@@ -53,7 +57,7 @@ struct CustomSoundSettingsView: View {
             } label: {
                 Image(systemName: "folder")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(MonochromeIconButtonStyle())
             .help("Choose")
 
             if isCustom {
@@ -62,7 +66,7 @@ struct CustomSoundSettingsView: View {
                 } label: {
                     Image(systemName: "arrow.uturn.backward")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(MonochromeIconButtonStyle())
                 .help("Reset")
             }
         }

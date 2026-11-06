@@ -70,86 +70,58 @@ struct PermissionCard: View {
     @State private var isRefreshing = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 16) {
-                // Icon with background
-                ZStack {
-                    Circle()
-                        .fill(isGranted ? MonochromeStyle.raisedFill : MonochromeStyle.subtleFill)
-                        .frame(width: 38, height: 38)
+        HStack(alignment: .top, spacing: 14) {
+            IconTile(systemName: isGranted ? "\(icon).fill" : icon, size: 36, isProminent: isGranted)
 
-                    Image(systemName: isGranted ? "\(icon).fill" : icon)
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(isGranted ? MonochromeStyle.primaryText : MonochromeStyle.secondaryText)
-                        .symbolRenderingMode(.monochrome)
-                }
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                RowLabel(
+                    title: title,
+                    subtitle: description,
+                    infoMessage: infoTipMessage,
+                    titleFont: .rowTitleEmphasized
+                )
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(title)
-                            .font(.headline)
-                        if let message = infoTipMessage {
-                            InfoTip(message)
+                if !isGranted {
+                    Button(action: buttonAction) {
+                        HStack(spacing: Spacing.xs) {
+                            Text(buttonTitle)
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 11, weight: .bold))
                         }
                     }
-                    Text(description)
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                }
-                
-                Spacer()
-                
-                // Status indicator with refresh
-                HStack(spacing: 12) {
-                    Button(action: {
-                        withAnimation(.easeInOut(duration: 0.5)) {
-                            isRefreshing = true
-                        }
-                        checkPermission()
-                        
-                        // Reset the animation after a delay
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                            isRefreshing = false
-                        }
-                    }) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .rotationEffect(.degrees(isRefreshing ? 360 : 0))
-                    }
-                    .buttonStyle(.plain)
-                    .contentShape(Rectangle())
-                    
-                    if isGranted {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 17))
-                            .foregroundColor(MonochromeStyle.primaryText)
-                            .symbolRenderingMode(.monochrome)
-                    } else {
-                        Image(systemName: "xmark.seal.fill")
-                            .font(.system(size: 17))
-                            .foregroundColor(MonochromeStyle.secondaryText)
-                            .symbolRenderingMode(.monochrome)
-                    }
+                    .buttonStyle(.primaryAction(size: .small))
                 }
             }
-            
-            if !isGranted {
-                Button(action: buttonAction) {
-                    HStack {
-                        Text(buttonTitle)
-                        Spacer()
-                        Image(systemName: "arrow.right")
+
+            Spacer(minLength: Spacing.l)
+
+            // Status indicator with refresh
+            HStack(spacing: Spacing.xs) {
+                Button(action: {
+                    withAnimation(.easeInOut(duration: 0.5)) {
+                        isRefreshing = true
                     }
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(maxWidth: .infinity)
+                    checkPermission()
+                    
+                    // Reset the animation after a delay
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        isRefreshing = false
+                    }
+                }) {
+                    Image(systemName: "arrow.clockwise")
+                        .rotationEffect(.degrees(isRefreshing ? 360 : 0))
                 }
-                .buttonStyle(MonochromeActionButtonStyle())
+                .buttonStyle(MonochromeIconButtonStyle())
+                .help("Check again")
+
+                if isGranted {
+                    StatusBadge(text: "Granted", systemImage: "checkmark", style: .positive)
+                } else {
+                    StatusBadge(text: "Not granted")
+                }
             }
         }
-        .padding(14)
-        .background(CardBackground(isSelected: false))
-        .cornerRadius(13)
+        .padding(.vertical, Spacing.l)
     }
 }
 
@@ -158,78 +130,86 @@ struct PermissionsView: View {
     @StateObject private var permissionManager = PermissionManager()
     
     var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                // Header
-                CompactHeroSection(
-                    icon: "shield.lefthalf.filled",
-                    title: "App Permissions",
-                    description: "VoiceInk requires the following permissions to function properly"
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            SectionHeader(
+                "Required access",
+                subtitle: "\(grantedCount) of 3 ready. VoiceInk needs these to record and paste your dictation."
+            )
+
+            VStack(alignment: .leading, spacing: 0) {
+                // Keyboard Shortcut Permission
+                PermissionCard(
+                    icon: "keyboard",
+                    title: "Keyboard Shortcut",
+                    description: "Set up a keyboard shortcut to use VoiceInk anywhere",
+                    isGranted: hotkeyManager.selectedHotkey1 != .none,
+                    buttonTitle: "Configure Shortcut",
+                    buttonAction: {
+                        NotificationCenter.default.post(
+                            name: .navigateToDestination,
+                            object: nil,
+                            userInfo: ["destination": "Settings"]
+                        )
+                    },
+                    // Granted state follows the hotkey manager directly.
+                    checkPermission: {}
                 )
-                
-                // Permission Cards
-                VStack(spacing: 10) {
-                    // Keyboard Shortcut Permission
-                    PermissionCard(
-                        icon: "keyboard",
-                        title: "Keyboard Shortcut",
-                        description: "Set up a keyboard shortcut to use VoiceInk anywhere",
-                        isGranted: hotkeyManager.selectedHotkey1 != .none,
-                        buttonTitle: "Configure Shortcut",
-                        buttonAction: {
-                            NotificationCenter.default.post(
-                                name: .navigateToDestination,
-                                object: nil,
-                                userInfo: ["destination": "Settings"]
-                            )
-                        },
-                        // Granted state follows the hotkey manager directly.
-                        checkPermission: {}
-                    )
-                    
-                    // Audio Permission
-                    PermissionCard(
-                        icon: "mic",
-                        title: "Microphone Access",
-                        description: "Allow VoiceInk to record your voice for transcription",
-                        isGranted: permissionManager.audioPermissionStatus == .authorized,
-                        buttonTitle: permissionManager.audioPermissionStatus == .notDetermined ? "Request Permission" : "Open System Settings",
-                        buttonAction: {
-                            if permissionManager.audioPermissionStatus == .notDetermined {
-                                permissionManager.requestAudioPermission()
-                            } else {
-                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
-                                    NSWorkspace.shared.open(url)
-                                }
-                            }
-                        },
-                        checkPermission: { permissionManager.checkAudioPermissionStatus() }
-                    )
-                    
-                    // Accessibility Permission
-                    PermissionCard(
-                        icon: "hand.raised",
-                        title: "Accessibility Access",
-                        description: "Allow VoiceInk to paste transcribed text directly at your cursor position",
-                        isGranted: permissionManager.isAccessibilityEnabled,
-                        buttonTitle: "Open System Settings",
-                        buttonAction: {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+
+                MonochromeDivider(inset: 50)
+
+                // Audio Permission
+                PermissionCard(
+                    icon: "mic",
+                    title: "Microphone Access",
+                    description: "Allow VoiceInk to record your voice for transcription",
+                    isGranted: permissionManager.audioPermissionStatus == .authorized,
+                    buttonTitle: permissionManager.audioPermissionStatus == .notDetermined ? "Request Permission" : "Open System Settings",
+                    buttonAction: {
+                        if permissionManager.audioPermissionStatus == .notDetermined {
+                            permissionManager.requestAudioPermission()
+                        } else {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
                                 NSWorkspace.shared.open(url)
                             }
-                        },
-                        checkPermission: { permissionManager.checkAccessibilityPermissions() },
-                        infoTipMessage: "VoiceInk uses Accessibility permissions to paste the transcribed text directly into other applications at your cursor's position. This allows for a seamless dictation experience across your Mac."
-                    )
-                    
-                }
+                        }
+                    },
+                    checkPermission: { permissionManager.checkAudioPermissionStatus() }
+                )
+
+                MonochromeDivider(inset: 50)
+
+                // Accessibility Permission
+                PermissionCard(
+                    icon: "hand.raised",
+                    title: "Accessibility Access",
+                    description: "Allow VoiceInk to paste transcribed text directly at your cursor position",
+                    isGranted: permissionManager.isAccessibilityEnabled,
+                    buttonTitle: "Open System Settings",
+                    buttonAction: {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    },
+                    checkPermission: { permissionManager.checkAccessibilityPermissions() },
+                    infoTipMessage: "VoiceInk uses Accessibility permissions to paste the transcribed text directly into other applications at your cursor's position. This allows for a seamless dictation experience across your Mac."
+                )
             }
-            .padding(20)
+            .padding(.horizontal, Spacing.card)
+            .surfaceCard()
         }
-        .background(Color.clear)
         .onAppear {
             permissionManager.checkAllPermissions()
         }
+    }
+
+    private var grantedCount: Int {
+        [
+            hotkeyManager.selectedHotkey1 != .none,
+            permissionManager.audioPermissionStatus == .authorized,
+            permissionManager.isAccessibilityEnabled
+        ]
+        .filter { $0 }
+        .count
     }
 }
 

@@ -23,7 +23,7 @@ struct OnboardingTutorialView: View {
                                 .foregroundColor(.white)
                             
                             Text("Let's test your VoiceInk setup.")
-                                .font(.system(size: 24, weight: .medium, design: .rounded))
+                                .font(.system(size: 22, weight: .medium, design: .rounded))
                                 .foregroundColor(.white.opacity(0.7))
                                 .lineSpacing(4)
                         }
@@ -32,7 +32,7 @@ struct OnboardingTutorialView: View {
                         VStack(alignment: .leading, spacing: 20) {
                             HStack {
                                 Text("Your Shortcut")
-                                    .font(.system(size: 28, weight: .semibold, design: .rounded))
+                                    .font(.system(size: 22, weight: .semibold, design: .rounded))
                                     .foregroundColor(.white)
                                 
                                 
@@ -44,12 +44,15 @@ struct OnboardingTutorialView: View {
                                     .scaleEffect(1.2)
                             } else if hotkeyManager.selectedHotkey1 != .none && hotkeyManager.selectedHotkey1 != .custom {
                                 Text(hotkeyManager.selectedHotkey1.displayName)
-                                    .font(.system(size: 24, weight: .bold, design: .rounded))
-                                    .foregroundColor(.accentColor)
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 8)
-                                    .background(Color.white.opacity(0.1))
-                                    .cornerRadius(8)
+                                    .font(.system(size: 22, weight: .semibold, design: .rounded))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 18)
+                                    .padding(.vertical, 10)
+                                    .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(Color.white.opacity(0.15), lineWidth: 1)
+                                    )
                             }
                         }
                         
@@ -67,14 +70,9 @@ struct OnboardingTutorialView: View {
                             hasCompletedOnboarding = true
                         }) {
                             Text("Complete Setup")
-                                .font(.system(size: 18, weight: .semibold, design: .rounded))
-                                .foregroundColor(.white)
-                                .frame(width: 200, height: 50)
-                                .background(Color.accentColor)
-                                .cornerRadius(25)
+                                .frame(minWidth: 140)
                         }
-                        .buttonStyle(ScaleButtonStyle())
-                        .opacity(transcribedText.isEmpty ? 0.5 : 1)
+                        .buttonStyle(.primaryAction(size: .large))
                         .disabled(transcribedText.isEmpty)
                         
                         SkipButton(text: "Skip for now") {
@@ -173,17 +171,17 @@ struct OnboardingTutorialView: View {
     private func instructionStep(number: Int, text: String) -> some View {
         HStack(spacing: 20) {
             Text("\(number)")
-                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .font(.system(size: 17, weight: .bold, design: .rounded))
                 .foregroundColor(.white)
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(Color.accentColor.opacity(0.2)))
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(Color.white.opacity(0.1)))
                 .overlay(
                     Circle()
-                        .stroke(Color.accentColor.opacity(0.3), lineWidth: 1)
+                        .strokeBorder(Color.white.opacity(0.15), lineWidth: 1)
                 )
             
             Text(text)
-                .font(.system(size: 18, weight: .medium, design: .rounded))
+                .font(.system(size: 18, weight: .medium))
                 .foregroundColor(.white.opacity(0.9))
                 .lineSpacing(4)
         }

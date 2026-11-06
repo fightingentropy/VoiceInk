@@ -6,34 +6,31 @@ struct FillerWordChip: View {
     @State private var isHovered = false
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Spacing.xs) {
             Text(word)
-                .font(.system(size: 12))
+                .font(.system(size: 13))
                 .foregroundColor(.primary)
 
             Button(action: onDelete) {
-                Image(systemName: "xmark.circle.fill")
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(isHovered ? .red : .secondary)
-                    .font(.system(size: 10))
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(isHovered ? MonochromeStyle.primaryText : MonochromeStyle.secondaryText)
+                    .frame(width: 16, height: 16)
+                    .background(Circle().fill(isHovered ? MonochromeStyle.selectedFill : Color.clear))
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
+            .help("Remove “\(word)”")
             .onHover { hover in
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(.easeInOut(duration: 0.15)) {
                     isHovered = hover
                 }
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(Color(.windowBackgroundColor).opacity(0.4))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 6)
-                .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
-        )
+        .padding(.leading, 11)
+        .padding(.trailing, 5)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(MonochromeStyle.raisedFill))
+        .overlay(Capsule().strokeBorder(MonochromeStyle.hairline, lineWidth: 0.75))
     }
 }
 
@@ -44,37 +41,34 @@ struct FillerWordsSettingsView: View {
     @State private var showDuplicateAlert = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Toggle(isOn: $removeFillerWords) {
-                    Text("Remove filler words")
-                }
-                .toggleStyle(.switch)
-
-                InfoTip("Automatically remove filler words like 'uh', 'um', 'hmm' from transcriptions.")
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsToggleRow(
+                icon: "text.badge.minus",
+                title: "Remove filler words",
+                subtitle: "Automatically remove filler words like 'uh', 'um', 'hmm' from transcriptions.",
+                isOn: $removeFillerWords
+            )
 
             if removeFillerWords {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: Spacing.m) {
+                    MonochromeDivider()
+
+                    HStack(spacing: Spacing.s) {
                         TextField("Add filler word", text: $newWord)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12))
+                            .appTextField()
                             .onSubmit { addWord() }
 
                         Button(action: addWord) {
-                            Image(systemName: "plus.circle.fill")
-                                .symbolRenderingMode(.hierarchical)
-                                .foregroundStyle(.blue)
-                                .font(.system(size: 16, weight: .semibold))
+                            Label("Add", systemImage: "plus")
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.secondaryAction)
                         .help("Add filler word")
                         .disabled(newWord.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
+                    .padding(.top, Spacing.xxs)
 
                     if !fillerWordManager.fillerWords.isEmpty {
-                        FlowLayout(spacing: 6) {
+                        FlowLayout(spacing: Spacing.s) {
                             ForEach(fillerWordManager.fillerWords, id: \.self) { word in
                                 FillerWordChip(word: word) {
                                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -84,9 +78,9 @@ struct FillerWordsSettingsView: View {
                             }
                         }
                     }
-
                 }
-                .padding(.leading, 4)
+                .padding(.leading, Spacing.iconRowInset)
+                .padding(.bottom, Spacing.l)
             }
         }
         .alert("Duplicate Word", isPresented: $showDuplicateAlert) {

@@ -8,23 +8,15 @@ struct AnimatedCopyButton: View {
         Button {
             copyToClipboard()
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
-                    .font(.system(size: 12, weight: isCopied ? .bold : .regular))
-                    .foregroundColor(.white)
+                    .font(.system(size: 11, weight: .semibold))
+                    .contentTransition(.symbolEffect(.replace))
                 Text(isCopied ? "Copied" : "Copy")
-                    .font(.system(size: 12, weight: isCopied ? .medium : .regular))
-                    .foregroundColor(.white)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                Capsule()
-                    .fill(isCopied ? Color.green.opacity(0.8) : Color.blue)
-            )
         }
-        .buttonStyle(.plain)
-        .scaleEffect(isCopied ? 1.05 : 1.0)
+        .buttonStyle(.secondaryAction(size: .small))
+        .scaleEffect(isCopied ? 1.04 : 1.0)
         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isCopied)
     }
     

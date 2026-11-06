@@ -36,7 +36,7 @@ struct OnboardingView: View {
                                     
                                     Text("A New Way to Type")
                                         .font(.system(size: min(geometry.size.width * 0.032, 24), weight: .medium, design: .rounded))
-                                        .foregroundColor(.white.opacity(0.7))
+                                        .foregroundColor(.white.opacity(0.65))
                                         .opacity(textOpacity)
                                         .multilineTextAlignment(.center)
                                 }
@@ -62,13 +62,9 @@ struct OnboardingView: View {
                                         }
                                     }) {
                                         Text("Get Started")
-                                            .font(.system(size: 18, weight: .semibold))
-                                            .foregroundColor(.black)
-                                            .frame(width: min(geometry.size.width * 0.3, 200), height: 50)
-                                            .background(Color.white)
-                                            .cornerRadius(25)
+                                            .frame(minWidth: min(geometry.size.width * 0.3, 200) - 60)
                                     }
-                                    .buttonStyle(ScaleButtonStyle())
+                                    .buttonStyle(.primaryAction(size: .large))
                                     
                                     SkipButton(text: "Skip Tour") {
                                         hasCompletedOnboarding = true
@@ -87,6 +83,7 @@ struct OnboardingView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
+        .preferredColorScheme(.dark)
         .onAppear {
             startAnimations()
         }
@@ -228,11 +225,15 @@ struct TypewriterRoles: View {
 struct SkipButton: View {
     let text: String
     let action: () -> Void
+    @State private var isHovered = false
     
     var body: some View {
         Text(text)
-            .font(.system(size: 13, weight: .regular))
-            .foregroundColor(.white.opacity(0.2))
+            .font(.system(size: 14, weight: .medium))
+            .foregroundColor(.white.opacity(isHovered ? 0.8 : 0.45))
+            .padding(.horizontal, Spacing.m)
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
             .onTapGesture(perform: action)
     }
 }
@@ -348,15 +349,6 @@ struct ParticlesView: View {
         let relativeIndex = Double(index) / Double(particleCount)
         let baseScale: CGFloat = 3
         return baseScale + sin(time * 2 + relativeIndex * .pi) * 2
-    }
-}
-
-// MARK: - Button Style
-struct ScaleButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
 

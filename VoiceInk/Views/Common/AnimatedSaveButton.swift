@@ -18,23 +18,24 @@ struct AnimatedSaveButton: View {
                 saveFile(as: .text, extension: "md")
             }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 Image(systemName: isSaved ? "checkmark" : "square.and.arrow.down")
-                    .font(.system(size: 12, weight: isSaved ? .bold : .regular))
-                    .foregroundColor(.white)
+                    .font(.system(size: 11, weight: .semibold))
                 Text(isSaved ? "Saved" : "Save")
-                    .font(.system(size: 12, weight: isSaved ? .medium : .regular))
-                    .foregroundColor(.white)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                Capsule()
-                    .fill(isSaved ? Color.green.opacity(0.8) : Color.orange)
-            )
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(MonochromeStyle.primaryText)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 26)
+            .background(Capsule().fill(Color.primary.opacity(0.085)))
+            .overlay(Capsule().strokeBorder(MonochromeStyle.hairline, lineWidth: 0.75))
+            .contentShape(Capsule())
         }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
         .buttonStyle(.plain)
-        .scaleEffect(isSaved ? 1.05 : 1.0)
+        .fixedSize()
+        .scaleEffect(isSaved ? 1.04 : 1.0)
         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isSaved)
     }
     

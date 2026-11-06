@@ -24,10 +24,11 @@ struct EditReplacementSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
+            MonochromeDivider()
             formContent
         }
-        .frame(width: 460, height: 560)
+        .frame(width: 480, height: 460)
+        .background(MonochromeStyle.canvas)
         .alert("Word Replacement", isPresented: $showAlert) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -39,84 +40,78 @@ struct EditReplacementSheet: View {
     private var header: some View {
         HStack {
             Button("Cancel", role: .cancel) { dismiss() }
-                .buttonStyle(.borderless)
+                .buttonStyle(.secondaryAction(size: .small))
                 .keyboardShortcut(.escape, modifiers: [])
 
             Spacer()
 
             Text("Edit Word Replacement")
-                .font(.headline)
+                .font(.rowTitleEmphasized)
 
             Spacer()
 
             Button("Save") { saveChanges() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(.primaryAction(size: .small))
                 .disabled(originalWord.isEmpty || replacementWord.isEmpty)
                 .keyboardShortcut(.return, modifiers: [])
         }
-        .padding(.horizontal)
-        .padding(.vertical, 12)
-        .background(CardBackground(isSelected: false))
+        .padding(.horizontal, Spacing.xl)
+        .padding(.vertical, 14)
     }
 
     private var formContent: some View {
         ScrollView {
-            VStack(spacing: 20) {
+            VStack(alignment: .leading, spacing: Spacing.xl) {
                 descriptionSection
                 inputSection
             }
-            .padding(.vertical)
+            .padding(Spacing.xl)
         }
     }
 
     private var descriptionSection: some View {
         Text("Update the word or phrase that should be automatically replaced.")
-            .font(.subheadline)
+            .font(.rowDetail)
             .foregroundColor(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal)
-            .padding(.top, 8)
     }
 
     private var inputSection: some View {
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: Spacing.xl) {
             // Original Text Field
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Original Text")
-                        .font(.headline)
-                    Text("Required")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
+            VStack(alignment: .leading, spacing: Spacing.s) {
+                fieldLabel("Original Text")
                 TextField("Enter word or phrase to replace (use commas for multiple)", text: $originalWord)
-                    .textFieldStyle(.roundedBorder)
-                
+                    .appTextField()
             }
-            .padding(.horizontal)
 
             // Replacement Text Field
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Replacement Text")
-                        .font(.headline)
-                    Text("Required")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
+            VStack(alignment: .leading, spacing: Spacing.s) {
+                fieldLabel("Replacement Text")
                 TextEditor(text: $replacementWord)
-                    .font(.body)
-                    .frame(height: 100)
-                    .padding(8)
-                    .background(Color(.textBackgroundColor))
-                    .cornerRadius(6)
+                    .font(.rowTitle)
+                    .scrollContentBackground(.hidden)
+                    .frame(height: 120)
+                    .padding(Spacing.s)
+                    .background(
+                        MonochromeStyle.fieldFill,
+                        in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                    )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 6)
-                            .stroke(Color(.separatorColor), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                            .strokeBorder(MonochromeStyle.hairline, lineWidth: 0.75)
                     )
             }
-            .padding(.horizontal)
+        }
+    }
+
+    private func fieldLabel(_ title: String) -> some View {
+        HStack(spacing: Spacing.s) {
+            Text(title)
+                .font(.rowTitleEmphasized)
+            Text("Required")
+                .font(.metaLabel)
+                .foregroundColor(.secondary)
         }
     }
 

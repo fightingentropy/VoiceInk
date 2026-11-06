@@ -34,6 +34,7 @@ enum ViewType: String, CaseIterable, Identifiable {
 }
 
 struct ContentView: View {
+    @EnvironmentObject private var transcriptionModelManager: TranscriptionModelManager
     @State private var selectedView: ViewType? = .settings
 
     private let visibleViewTypes: [ViewType] = [
@@ -48,23 +49,28 @@ struct ContentView: View {
         selectedView ?? .settings
     }
 
+    private var appVersion: String? {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+    }
+
     var body: some View {
         NavigationSplitView {
             sidebar
-                .navigationSplitViewColumnWidth(min: 220, ideal: 228, max: 270)
+                .navigationSplitViewColumnWidth(min: 230, ideal: 244, max: 290)
         } detail: {
-            VStack(spacing: 0) {
-                pageHeader
-
+            AppPage(
+                title: currentView.rawValue,
+                subtitle: currentView.subtitle,
+                scrolls: currentView != .transcribeAudio
+            ) {
                 detailView(for: currentView)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .id(currentView)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(MonochromeStyle.canvas)
         }
         .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 760, minHeight: 540)
-        .fontDesign(.rounded)
-        .fontWidth(.condensed)
         .preferredColorScheme(.dark)
         .onReceive(NotificationCenter.default.publisher(for: .navigateToDestination)) { notification in
             guard let destination = notification.userInfo?["destination"] as? String else {
@@ -87,23 +93,25 @@ struct ContentView: View {
             brandHeader
 
             List(visibleViewTypes, selection: $selectedView) { viewType in
+                let isSelected = selectedView == viewType
                 Label {
                     Text(viewType.rawValue)
                 } icon: {
+                    // An explicit opacity keeps the selected icon a plain color
+                    // rather than a vibrant template tint.
                     Image(systemName: viewType.icon)
                         .symbolRenderingMode(.monochrome)
-                        .font(.system(size: 17, weight: .medium))
+                        .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(
-                            selectedView == viewType
-                                ? MonochromeStyle.primaryText.opacity(0.72)
+                            isSelected
+                                ? MonochromeStyle.primaryText.opacity(0.9)
                                 : MonochromeStyle.secondaryText
                         )
-                        .frame(width: 22)
+                        .frame(width: 24)
                 }
-                .font(.system(size: 14, weight: selectedView == viewType ? .semibold : .regular, design: .rounded))
-                .fontWidth(.condensed)
-                .foregroundStyle(selectedView == viewType ? .primary : .secondary)
-                .padding(.vertical, 6)
+                .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? .primary : .secondary)
+                .padding(.vertical, 5)
                 .padding(.horizontal, 2)
                 .tag(viewType)
                 .accessibilityIdentifier("sidebar.\(viewType.id)")
@@ -111,61 +119,78 @@ struct ContentView: View {
             .listStyle(.sidebar)
             .tint(Color(nsColor: .secondaryLabelColor))
             .scrollContentBackground(.hidden)
-            .safeAreaPadding(.horizontal, 7)
+            .safeAreaPadding(.horizontal, 8)
+
+            currentModelFooter
         }
         .background(.ultraThinMaterial)
     }
 
     private var brandHeader: some View {
-        HStack(spacing: 11) {
+        HStack(spacing: Spacing.m) {
             Group {
                 if let appIcon = NSImage(named: "AppIcon") {
                     Image(nsImage: appIcon)
                         .resizable()
                         .interpolation(.high)
                         .aspectRatio(contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 } else {
                     Image(systemName: "waveform")
                         .symbolRenderingMode(.hierarchical)
                 }
             }
-            .frame(width: 34, height: 34)
+            .frame(width: 38, height: 38)
 
-            Text("VoiceInk")
-                .font(.system(size: 16, weight: .semibold, design: .rounded))
-                .fontWidth(.condensed)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("VoiceInk")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+
+                if let appVersion {
+                    Text("Version \(appVersion)")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.tertiary)
+                }
+            }
 
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 14)
-        .padding(.bottom, 20)
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
+        .padding(.bottom, 22)
     }
 
-    private var pageHeader: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(currentView.rawValue)
-                    .font(.system(size: 21, weight: .semibold, design: .rounded))
-                    .fontWidth(.condensed)
-                    .foregroundStyle(.primary)
+    /// Glanceable reminder of which model dictation will use; jumps to Models.
+    private var currentModelFooter: some View {
+        Button {
+            selectedView = .models
+        } label: {
+            HStack(spacing: 10) {
+                IconTile(systemName: "waveform", size: 28)
 
-                Text(currentView.subtitle)
-                    .font(.system(size: 13, weight: .regular, design: .rounded))
-                    .fontWidth(.condensed)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Default model")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+
+                    Text(transcriptionModelManager.currentTranscriptionModel?.displayName ?? "None selected")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+
+                Spacer(minLength: 0)
             }
-
-            Spacer()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+            .surfaceCard(cornerRadius: 14)
         }
-        .padding(.horizontal, 28)
-        .padding(.top, 40)
-        .padding(.bottom, 18)
-        .background(.bar)
-        .overlay(alignment: .bottom) {
-            Divider()
-        }
+        .buttonStyle(.plain)
+        .help("Choose the default transcription model")
+        .padding(.horizontal, 14)
+        .padding(.bottom, 14)
     }
 
     @ViewBuilder

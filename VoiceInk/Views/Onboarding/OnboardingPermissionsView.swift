@@ -66,10 +66,9 @@ struct OnboardingPermissionsView: View {
                         // Progress indicator
                         HStack(spacing: 8) {
                             ForEach(0..<permissions.count, id: \.self) { index in
-                                Circle()
-                                    .fill(index <= currentPermissionIndex ? Color.accentColor : Color.white.opacity(0.1))
-                                    .frame(width: 8, height: 8)
-                                    .scaleEffect(index == currentPermissionIndex ? 1.2 : 1.0)
+                                Capsule()
+                                    .fill(index <= currentPermissionIndex ? Color.white.opacity(0.9) : Color.white.opacity(0.15))
+                                    .frame(width: index == currentPermissionIndex ? 24 : 8, height: 8)
                                     .animation(.spring(response: 0.3, dampingFraction: 0.7), value: currentPermissionIndex)
                             }
                         }
@@ -79,19 +78,23 @@ struct OnboardingPermissionsView: View {
                         VStack(spacing: 30) {
                             // Permission icon
                             ZStack {
-                                Circle()
-                                    .fill(Color.accentColor.opacity(0.1))
-                                    .frame(width: 100, height: 100)
+                                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                    .fill(Color.white.opacity(0.08))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                                    )
+                                    .frame(width: 104, height: 104)
                                 
                                 if permissionStates[currentPermissionIndex] {
                                     Image(systemName: "checkmark.seal.fill")
-                                        .font(.system(size: 50))
-                                        .foregroundColor(.accentColor)
+                                        .font(.system(size: 48))
+                                        .foregroundColor(.white)
                                         .transition(.scale.combined(with: .opacity))
                                 } else {
                                     Image(systemName: permissions[currentPermissionIndex].icon)
-                                        .font(.system(size: 40))
-                                        .foregroundColor(.accentColor)
+                                        .font(.system(size: 40, weight: .medium))
+                                        .foregroundColor(.white)
                                 }
                             }
                             .scaleEffect(scale)
@@ -101,14 +104,14 @@ struct OnboardingPermissionsView: View {
                             VStack(spacing: 12) {
                                 HStack(spacing: 8) {
                                     Text(permissions[currentPermissionIndex].title)
-                                        .font(.title2)
-                                        .fontWeight(.bold)
+                                        .font(.system(size: 28, weight: .bold, design: .rounded))
                                         .foregroundColor(.white)
                                     
                                 }
                                 
                                 Text(permissions[currentPermissionIndex].description)
-                                    .font(.body)
+                                    .font(.system(size: 16))
+                                    .lineSpacing(3)
                                     .foregroundColor(.white.opacity(0.7))
                                     .multilineTextAlignment(.center)
                                     .padding(.horizontal)
@@ -162,7 +165,7 @@ struct OnboardingPermissionsView: View {
                                     }
                                     
                                     Text("For best results, using your Mac's built-in microphone is recommended.")
-                                        .font(.caption)
+                                        .font(.rowDetail)
                                         .foregroundColor(.white.opacity(0.7))
                                         .multilineTextAlignment(.center)
                                         .padding(.horizontal)
@@ -192,13 +195,9 @@ struct OnboardingPermissionsView: View {
                         VStack(spacing: 16) {
                             Button(action: requestPermission) {
                                 Text(getButtonTitle())
-                                    .font(.headline)
-                                    .foregroundColor(.white)
-                                    .frame(width: 200, height: 50)
-                                    .background(Color.accentColor)
-                                    .cornerRadius(25)
+                                    .frame(minWidth: 140)
                             }
-                            .buttonStyle(ScaleButtonStyle())
+                            .buttonStyle(.primaryAction(size: .large))
                             
                             if !permissionStates[currentPermissionIndex] && 
                                permissions[currentPermissionIndex].type != .keyboardShortcut &&
@@ -375,11 +374,10 @@ struct OnboardingPermissionsView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
-                    .background(Color.white.opacity(0.1))
-                    .cornerRadius(10)
+                    .background(Color.white.opacity(0.1), in: Capsule())
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .stroke(Color.white.opacity(0.2), lineWidth: 1)
+                        Capsule()
+                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
                     )
                 }
                 .menuStyle(.borderlessButton)
@@ -388,8 +386,7 @@ struct OnboardingPermissionsView: View {
             }
         }
         .padding()
-        .background(Color.white.opacity(0.05))
-        .cornerRadius(12)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
     }
 
     @ViewBuilder

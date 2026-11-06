@@ -4,17 +4,7 @@ struct AudioInputSettingsView: View {
     @ObservedObject var audioDeviceManager = AudioDeviceManager.shared
     
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                heroSection
-                mainContent
-            }
-        }
-        .background(Color.clear)
-    }
-    
-    private var mainContent: some View {
-        VStack(spacing: 40) {
+        VStack(alignment: .leading, spacing: Spacing.section) {
             inputModeSection
 
             switch audioDeviceManager.inputMode {
@@ -26,25 +16,13 @@ struct AudioInputSettingsView: View {
                 prioritizedDevicesSection
             }
         }
-        .padding(.horizontal, 32)
-        .padding(.vertical, 40)
-    }
-    
-    private var heroSection: some View {
-        CompactHeroSection(
-            icon: "waveform",
-            title: "Audio Input",
-            description: "Configure your microphone preferences"
-        )
     }
     
     private var inputModeSection: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Input Mode")
-                .font(.title2)
-                .fontWeight(.semibold)
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            SectionHeader("Input mode", subtitle: "Choose how VoiceInk picks a microphone")
             
-            HStack(spacing: 20) {
+            HStack(spacing: Spacing.m) {
                 ForEach(AudioInputMode.allCases, id: \.self) { mode in
                     InputModeCard(
                         mode: mode,
@@ -53,96 +31,68 @@ struct AudioInputSettingsView: View {
                     )
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
     
     private var systemDefaultSection: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Current Device")
-                .font(.title2)
-                .fontWeight(.semibold)
-
-            HStack {
-                Image(systemName: "display")
-                    .foregroundStyle(.secondary)
-
-                Text(audioDeviceManager.getSystemDefaultDeviceName() ?? "No device available")
-                    .foregroundStyle(.primary)
-
-                Spacer()
-
-                Label("Active", systemImage: "wave.3.right")
-                    .font(.caption)
-                    .foregroundStyle(MonochromeStyle.primaryText)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(
-                        Capsule()
-                            .fill(MonochromeStyle.raisedFill)
-                    )
+        SettingsSection("Current device") {
+            SettingsRow(
+                icon: "mic",
+                title: audioDeviceManager.getSystemDefaultDeviceName() ?? "No device available",
+                subtitle: "Follows the input selected in System Settings"
+            ) {
+                ActiveDeviceBadge()
             }
-            .padding()
-            .background(CardBackground(isSelected: false))
         }
     }
 
     private var customDeviceSection: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                Text("Available Devices")
-                    .font(.title2)
-                    .fontWeight(.semibold)
-
-                Spacer()
-
+        SettingsSection(
+            title: "Available devices",
+            accessory: {
                 Button(action: { audioDeviceManager.loadAvailableDevices() }) {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.secondaryAction(size: .small))
             }
-
-            VStack(spacing: 12) {
-                ForEach(audioDeviceManager.availableDevices, id: \.id) { device in
-                    DeviceSelectionCard(
-                        name: device.name,
-                        isSelected: audioDeviceManager.selectedDeviceID == device.id,
-                        isActive: audioDeviceManager.getCurrentDevice() == device.id
-                    ) {
-                        audioDeviceManager.selectDevice(id: device.id)
-                    }
+        ) {
+            ForEach(Array(audioDeviceManager.availableDevices.enumerated()), id: \.element.id) { index, device in
+                if index > 0 {
+                    MonochromeDivider(inset: Spacing.iconRowInset)
+                }
+                DeviceSelectionCard(
+                    name: device.name,
+                    isSelected: audioDeviceManager.selectedDeviceID == device.id,
+                    isActive: audioDeviceManager.getCurrentDevice() == device.id
+                ) {
+                    audioDeviceManager.selectDevice(id: device.id)
                 }
             }
         }
     }
     
     private var prioritizedDevicesSection: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: Spacing.section) {
             if audioDeviceManager.availableDevices.isEmpty {
                 emptyDevicesState
             } else {
                 prioritizedDevicesContent
-                Divider().padding(.vertical, 8)
                 availableDevicesContent
             }
         }
     }
     
     private var prioritizedDevicesContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Prioritized Devices")
-                    .font(.title2)
-                    .fontWeight(.semibold)
-                Text("Devices will be used in order of priority. If a device is unavailable, the next one will be tried. If no prioritized device is available, the built-in microphone will be used.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            
+        SettingsSection(
+            "Prioritized devices",
+            subtitle: "Devices will be used in order of priority. If a device is unavailable, the next one will be tried. If no prioritized device is available, the built-in microphone will be used."
+        ) {
             if audioDeviceManager.prioritizedDevices.isEmpty {
                 Text("No prioritized devices")
+                    .font(.rowTitle)
                     .foregroundStyle(.secondary)
-                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: Spacing.rowMinHeight, alignment: .leading)
             } else {
                 prioritizedDevicesList
             }
@@ -150,40 +100,35 @@ struct AudioInputSettingsView: View {
     }
     
     private var availableDevicesContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Available Devices")
-                .font(.title2)
-                .fontWeight(.semibold)
-            
+        SettingsSection("Other devices") {
             availableDevicesList
         }
     }
     
     private var emptyDevicesState: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "mic.slash.circle.fill")
-                .font(.system(size: 48))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.secondary)
+        VStack(spacing: Spacing.l) {
+            IconTile(systemName: "mic.slash", size: 48)
             
-            VStack(spacing: 8) {
+            VStack(spacing: Spacing.xs) {
                 Text("No Audio Devices")
-                    .font(.headline)
+                    .font(.cardTitle)
                 Text("Connect an audio input device to get started")
-                    .font(.subheadline)
+                    .font(.rowDetail)
                     .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity)
         .padding(40)
-        .background(CardBackground(isSelected: false))
+        .surfaceCard()
     }
     
     private var prioritizedDevicesList: some View {
-        VStack(spacing: 12) {
-            ForEach(audioDeviceManager.prioritizedDevices.sorted(by: { $0.priority < $1.priority })) { device in
-                devicePriorityCard(for: device)
+        let sortedDevices = audioDeviceManager.prioritizedDevices.sorted(by: { $0.priority < $1.priority })
+        return ForEach(Array(sortedDevices.enumerated()), id: \.element.id) { index, device in
+            if index > 0 {
+                MonochromeDivider(inset: Spacing.iconRowInset)
             }
+            devicePriorityCard(for: device)
         }
     }
     
@@ -211,10 +156,14 @@ struct AudioInputSettingsView: View {
         return Group {
             if unprioritizedDevices.isEmpty {
                 Text("No additional devices available")
+                    .font(.rowTitle)
                     .foregroundStyle(.secondary)
-                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: Spacing.rowMinHeight, alignment: .leading)
             } else {
-                ForEach(unprioritizedDevices, id: \.id) { device in
+                ForEach(Array(unprioritizedDevices.enumerated()), id: \.element.id) { index, device in
+                    if index > 0 {
+                        MonochromeDivider(inset: Spacing.iconRowInset)
+                    }
                     DevicePriorityCard(
                         name: device.name,
                         priority: nil,
@@ -260,6 +209,12 @@ struct AudioInputSettingsView: View {
     }
 }
 
+struct ActiveDeviceBadge: View {
+    var body: some View {
+        StatusBadge(text: "Active", systemImage: "waveform", style: .positive)
+    }
+}
+
 struct InputModeCard: View {
     let mode: AudioInputMode
     let isSelected: Bool
@@ -267,8 +222,8 @@ struct InputModeCard: View {
 
     private var icon: String {
         switch mode {
-        case .systemDefault: return "display"
-        case .custom: return "mic.circle.fill"
+        case .systemDefault: return "desktopcomputer"
+        case .custom: return "mic"
         case .prioritized: return "list.number"
         }
     }
@@ -283,27 +238,35 @@ struct InputModeCard: View {
     
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 28))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(isSelected ? MonochromeStyle.primaryText : MonochromeStyle.secondaryText)
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                HStack(alignment: .top) {
+                    IconTile(systemName: icon, size: 36, isProminent: isSelected)
+
+                    Spacer(minLength: 0)
+
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 17))
+                        .foregroundStyle(isSelected ? MonochromeStyle.primaryText : MonochromeStyle.tertiaryText)
+                }
                 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(mode.rawValue)
-                        .font(.headline)
+                        .font(.rowTitleEmphasized)
+                        .foregroundStyle(MonochromeStyle.primaryText)
                     
                     Text(description)
-                        .font(.subheadline)
+                        .font(.rowDetail)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .background(CardBackground(isSelected: isSelected))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(Spacing.l)
+            .surfaceCard(isSelected: isSelected, cornerRadius: 16)
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -315,33 +278,27 @@ struct DeviceSelectionCard: View {
     
     var body: some View {
         Button(action: action) {
-            HStack {
+            HStack(spacing: 14) {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(isSelected ? MonochromeStyle.primaryText : MonochromeStyle.secondaryText)
-                    .font(.system(size: 18))
+                    .font(.system(size: 19))
+                    .foregroundStyle(isSelected ? MonochromeStyle.primaryText : MonochromeStyle.tertiaryText)
+                    .frame(width: IconTile.defaultSize)
                 
                 Text(name)
+                    .font(isSelected ? .rowTitleEmphasized : .rowTitle)
                     .foregroundStyle(.primary)
                 
                 Spacer()
                 
                 if isActive {
-                    Label("Active", systemImage: "wave.3.right")
-                        .font(.caption)
-                        .foregroundStyle(MonochromeStyle.primaryText)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule()
-                                .fill(MonochromeStyle.raisedFill)
-                        )
+                    ActiveDeviceBadge()
                 }
             }
-            .padding()
-            .background(CardBackground(isSelected: isSelected))
+            .frame(minHeight: Spacing.rowMinHeight)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -358,78 +315,59 @@ struct DevicePriorityCard: View {
     let onMoveDown: () -> Void
     
     var body: some View {
-        HStack {
+        HStack(spacing: 14) {
             // Priority number or dash
-            if let priority = priority {
-                Text("\(priority + 1)")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24)
-            } else {
-                Text("-")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24)
-            }
+            Text(priority.map { "\($0 + 1)" } ?? "–")
+                .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                .foregroundStyle(priority == nil ? MonochromeStyle.tertiaryText : MonochromeStyle.primaryText)
+                .frame(width: IconTile.defaultSize, height: IconTile.defaultSize)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(priority == nil ? Color.clear : MonochromeStyle.tileFill)
+                )
             
             // Device name
             Text(name)
+                .font(.rowTitle)
                 .foregroundStyle(isAvailable ? .primary : .secondary)
             
             Spacer()
             
             // Status and Controls
-            HStack(spacing: 12) {
+            HStack(spacing: Spacing.s) {
                 // Active status
                 if isActive {
-                    Label("Active", systemImage: "wave.3.right")
-                        .font(.caption)
-                        .foregroundStyle(MonochromeStyle.primaryText)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule()
-                                .fill(MonochromeStyle.raisedFill)
-                        )
+                    ActiveDeviceBadge()
                 } else if !isAvailable && isPrioritized {
-                    Label("Unavailable", systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule()
-                                .fill(Color(.windowBackgroundColor).opacity(0.4))
-                        )
+                    StatusBadge(text: "Unavailable", systemImage: "exclamationmark.triangle")
                 }
                 
                 // Priority controls (only show if prioritized)
                 if isPrioritized {
-                    HStack(spacing: 2) {
+                    HStack(spacing: 0) {
                         Button(action: onMoveUp) {
                             Image(systemName: "chevron.up")
-                                .foregroundStyle(canMoveUp ? MonochromeStyle.primaryText : MonochromeStyle.secondaryText.opacity(0.5))
                         }
                         .disabled(!canMoveUp)
+                        .help("Move up")
                         
                         Button(action: onMoveDown) {
                             Image(systemName: "chevron.down")
-                                .foregroundStyle(canMoveDown ? MonochromeStyle.primaryText : MonochromeStyle.secondaryText.opacity(0.5))
                         }
                         .disabled(!canMoveDown)
+                        .help("Move down")
                     }
+                    .buttonStyle(MonochromeIconButtonStyle())
                 }
                 
                 // Toggle priority button
                 Button(action: onTogglePriority) {
-                    Image(systemName: isPrioritized ? "minus.circle.fill" : "plus.circle.fill")
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(isPrioritized ? MonochromeStyle.secondaryText : MonochromeStyle.primaryText)
+                    Image(systemName: isPrioritized ? "minus" : "plus")
                 }
+                .buttonStyle(MonochromeIconButtonStyle())
+                .help(isPrioritized ? "Remove from priority list" : "Add to priority list")
             }
-            .buttonStyle(.plain)
         }
-        .padding()
-        .background(CardBackground(isSelected: false))
+        .frame(minHeight: Spacing.rowMinHeight)
     }
-} 
+}

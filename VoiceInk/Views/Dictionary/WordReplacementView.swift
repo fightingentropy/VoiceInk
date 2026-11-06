@@ -63,123 +63,108 @@ struct WordReplacementView: View {
     }
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            GroupBox {
-                Label {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                HStack(spacing: Spacing.s) {
                     Text("Define word replacements to automatically replace specific words or phrases")
-                        .font(.system(size: 12))
+                        .font(.rowDetail)
                         .foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                } icon: {
+
+                    Spacer(minLength: Spacing.s)
+
                     Button(action: { showInfoPopover.toggle() }) {
-                        Image(systemName: "info.circle.fill")
-                            .foregroundColor(MonochromeStyle.secondaryText)
+                        Label("How it works", systemImage: "questionmark.circle")
+                            .labelStyle(.titleAndIcon)
+                            .font(.metaLabel)
+                            .foregroundStyle(MonochromeStyle.secondaryText)
                     }
                     .buttonStyle(.plain)
+                    .fixedSize()
                     .popover(isPresented: $showInfoPopover) {
                         WordReplacementInfoPopover()
                     }
                 }
-            }
 
-            HStack(spacing: 8) {
-                TextField("Original text (use commas for multiple)", text: $originalWord)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 13))
+                HStack(spacing: Spacing.s) {
+                    TextField("Original text (comma-separated)", text: $originalWord)
+                        .appTextField()
 
-                Image(systemName: "arrow.right")
-                    .foregroundColor(.secondary)
-                    .font(.system(size: 10))
-                    .frame(width: 10)
+                    Image(systemName: "arrow.right")
+                        .foregroundColor(.secondary)
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 16)
 
-                TextField("Replacement text", text: $replacementWord)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 13))
-                    .onSubmit { addReplacement() }
+                    TextField("Replacement text", text: $replacementWord)
+                        .appTextField()
+                        .onSubmit { addReplacement() }
 
-                if shouldShowAddButton {
-                    Button(action: addReplacement) {
-                        Image(systemName: "plus.circle.fill")
-                            .symbolRenderingMode(.hierarchical)
-                            .foregroundStyle(MonochromeStyle.primaryText)
-                            .font(.system(size: 16, weight: .semibold))
+                    if shouldShowAddButton {
+                        Button(action: addReplacement) {
+                            Label("Add", systemImage: "plus")
+                        }
+                        .buttonStyle(.primaryAction)
+                        .disabled(originalWord.isEmpty || replacementWord.isEmpty)
+                        .help("Add word replacement")
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
                     }
-                    .buttonStyle(.borderless)
-                    .disabled(originalWord.isEmpty || replacementWord.isEmpty)
-                    .help("Add word replacement")
                 }
+                .animation(.easeInOut(duration: 0.2), value: shouldShowAddButton)
             }
-            .animation(.easeInOut(duration: 0.2), value: shouldShowAddButton)
+            .padding(Spacing.card)
 
-            if !wordReplacements.isEmpty {
+            MonochromeDivider()
+
+            if wordReplacements.isEmpty {
+                VStack(spacing: Spacing.xs) {
+                    Image(systemName: "character.book.closed")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(MonochromeStyle.tertiaryText)
+                    Text("No replacements yet")
+                        .font(.rowTitleEmphasized)
+                        .foregroundStyle(.secondary)
+                    Text("Add one above, for example “voice ink” → “VoiceInk”.")
+                        .font(.rowDetail)
+                        .foregroundStyle(MonochromeStyle.tertiaryText)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 36)
+            } else {
                 VStack(spacing: 0) {
-                    HStack(spacing: 8) {
-                        Button(action: { toggleSort(for: .original) }) {
-                            HStack(spacing: 4) {
-                                Text("Original")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(.secondary)
+                    HStack(spacing: Spacing.m) {
+                        sortHeader("Original", column: .original, isActive: sortMode == .originalAsc || sortMode == .originalDesc, isAscending: sortMode == .originalAsc)
+                            .help("Sort by original")
 
-                                if sortMode == .originalAsc || sortMode == .originalDesc {
-                                    Image(systemName: sortMode == .originalAsc ? "chevron.up" : "chevron.down")
-                                        .font(.caption)
-                                        .foregroundColor(.accentColor)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Sort by original")
+                        Color.clear
+                            .frame(width: 16, height: 1)
 
-                        Image(systemName: "arrow.right")
-                            .foregroundColor(.secondary)
-                            .font(.system(size: 10))
-                            .frame(width: 10)
-
-                        Button(action: { toggleSort(for: .replacement) }) {
-                            HStack(spacing: 4) {
-                                Text("Replacement")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(.secondary)
-
-                                if sortMode == .replacementAsc || sortMode == .replacementDesc {
-                                    Image(systemName: sortMode == .replacementAsc ? "chevron.up" : "chevron.down")
-                                        .font(.caption)
-                                        .foregroundColor(.accentColor)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Sort by replacement")
+                        sortHeader("Replacement", column: .replacement, isActive: sortMode == .replacementAsc || sortMode == .replacementDesc, isAscending: sortMode == .replacementAsc)
+                            .help("Sort by replacement")
                     }
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, Spacing.card)
+                    .padding(.vertical, 10)
+                    .background(MonochromeStyle.insetFill)
 
-                    Divider()
+                    MonochromeDivider()
 
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(sortedReplacements) { replacement in
-                                ReplacementRow(
-                                    original: replacement.originalText,
-                                    replacement: replacement.replacementText,
-                                    onDelete: { removeReplacement(replacement) },
-                                    onEdit: { editingReplacement = replacement }
-                                )
+                    LazyVStack(spacing: 0) {
+                        ForEach(sortedReplacements) { replacement in
+                            ReplacementRow(
+                                original: replacement.originalText,
+                                replacement: replacement.replacementText,
+                                onDelete: { removeReplacement(replacement) },
+                                onEdit: { editingReplacement = replacement }
+                            )
 
-                                if replacement.id != sortedReplacements.last?.id {
-                                    Divider()
-                                }
+                            if replacement.id != sortedReplacements.last?.id {
+                                MonochromeDivider()
+                                    .padding(.horizontal, Spacing.card)
                             }
                         }
                     }
-                    .frame(maxHeight: 300)
                 }
-                .padding(.top, 4)
             }
         }
-        .padding()
         .sheet(item: $editingReplacement) { replacement in
             EditReplacementSheet(replacement: replacement, modelContext: modelContext)
         }
@@ -188,6 +173,25 @@ struct WordReplacementView: View {
         } message: {
             Text(alertMessage)
         }
+    }
+
+    private func sortHeader(_ title: String, column: SortColumn, isActive: Bool, isAscending: Bool) -> some View {
+        Button(action: { toggleSort(for: column) }) {
+            HStack(spacing: Spacing.xxs) {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(isActive ? .primary : .secondary)
+
+                if isActive {
+                    Image(systemName: isAscending ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func addReplacement() {
@@ -263,8 +267,7 @@ struct WordReplacementInfoPopover: View {
                     .font(.callout)
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(.textBackgroundColor))
-                    .cornerRadius(6)
+                    .background(MonochromeStyle.fieldFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
             Divider()
@@ -297,8 +300,7 @@ struct WordReplacementInfoPopover: View {
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.textBackgroundColor))
-                .cornerRadius(6)
+                .background(MonochromeStyle.fieldFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -323,12 +325,11 @@ struct WordReplacementInfoPopover: View {
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.textBackgroundColor))
-                .cornerRadius(6)
+                .background(MonochromeStyle.fieldFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
         }
-        .padding()
-        .frame(width: 380)
+        .padding(20)
+        .frame(width: 400)
     }
 }
 
@@ -337,61 +338,50 @@ struct ReplacementRow: View {
     let replacement: String
     let onDelete: () -> Void
     let onEdit: () -> Void
-    @State private var isEditHovered = false
-    @State private var isDeleteHovered = false
+    @State private var isHovered = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Spacing.m) {
             Text(original)
-                .font(.system(size: 13))
+                .font(.rowTitle)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Image(systemName: "arrow.right")
-                .foregroundColor(.secondary)
-                .font(.system(size: 10))
-                .frame(width: 10)
+                .foregroundColor(MonochromeStyle.tertiaryText)
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 16)
 
-            ZStack(alignment: .trailing) {
+            HStack(spacing: Spacing.s) {
                 Text(replacement)
-                    .font(.system(size: 13))
+                    .font(.rowTitle)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.trailing, 50)
 
-                HStack(spacing: 6) {
+                HStack(spacing: 2) {
                     Button(action: onEdit) {
-                        Image(systemName: "pencil.circle.fill")
-                            .symbolRenderingMode(.hierarchical)
-                            .foregroundColor(isEditHovered ? .accentColor : .secondary)
-                            .contentTransition(.symbolEffect(.replace))
+                        Image(systemName: "pencil")
                     }
-                    .buttonStyle(.borderless)
                     .help("Edit replacement")
-                    .onHover { hover in
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            isEditHovered = hover
-                        }
-                    }
 
                     Button(action: onDelete) {
-                        Image(systemName: "xmark.circle.fill")
-                            .symbolRenderingMode(.hierarchical)
-                            .foregroundStyle(isDeleteHovered ? .red : .secondary)
-                            .contentTransition(.symbolEffect(.replace))
+                        Image(systemName: "xmark")
                     }
-                    .buttonStyle(.borderless)
                     .help("Remove replacement")
-                    .onHover { hover in
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            isDeleteHovered = hover
-                        }
-                    }
                 }
+                .buttonStyle(MonochromeIconButtonStyle())
+                .opacity(isHovered ? 1 : 0.55)
             }
             .frame(maxWidth: .infinity)
         }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, Spacing.card)
+        .padding(.vertical, 10)
+        .frame(minHeight: 48)
+        .background(isHovered ? MonochromeStyle.insetFill : Color.clear)
+        .onHover { hover in
+            withAnimation(.easeInOut(duration: 0.12)) {
+                isHovered = hover
+            }
+        }
     }
-} 
+}

@@ -23,21 +23,12 @@ struct SettingsView: View {
     @State private var isMaintenanceExpanded = false
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 22) {
-                shortcutsSection
-                recordingSection
-                applicationSection
-                maintenanceSection
-            }
-            .padding(.horizontal, 28)
-            .padding(.top, 24)
-            .padding(.bottom, 32)
-            .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity, alignment: .center)
+        VStack(alignment: .leading, spacing: Spacing.section) {
+            shortcutsSection
+            recordingSection
+            applicationSection
+            maintenanceSection
         }
-        .scrollIndicators(.hidden)
-        .background(Color.clear)
         .alert("Reset Onboarding", isPresented: $showResetOnboardingAlert) {
             Button("Cancel", role: .cancel) { }
             Button("Reset", role: .destructive) {
@@ -51,26 +42,32 @@ struct SettingsView: View {
     }
 
     private var shortcutsSection: some View {
-        MonochromeSettingsSection(title: "Shortcuts") {
-            compactLabeledRow("Primary") {
-                HStack(spacing: 7) {
+        SettingsSection("Shortcuts") {
+            SettingsRow(
+                icon: "command",
+                title: "Primary shortcut",
+                subtitle: "Starts and stops the recorder from anywhere"
+            ) {
+                HStack(spacing: Spacing.s) {
                     hotkeyPicker(binding: $hotkeyManager.selectedHotkey1)
                     if hotkeyManager.selectedHotkey1 == .custom {
                         KeyboardShortcuts.Recorder(for: .toggleMiniRecorder)
-                            .controlSize(.small)
                     }
                 }
             }
 
             if hotkeyManager.selectedHotkey2 != .none {
-                MonochromeDivider()
+                MonochromeDivider(inset: Spacing.iconRowInset)
 
-                compactLabeledRow("Secondary") {
-                    HStack(spacing: 7) {
+                SettingsRow(
+                    icon: "plus.square.on.square",
+                    title: "Secondary shortcut",
+                    subtitle: "A second key for the same action"
+                ) {
+                    HStack(spacing: Spacing.s) {
                         hotkeyPicker(binding: $hotkeyManager.selectedHotkey2)
                         if hotkeyManager.selectedHotkey2 == .custom {
                             KeyboardShortcuts.Recorder(for: .toggleMiniRecorder2)
-                                .controlSize(.small)
                         }
                         Button {
                             withAnimation(.easeOut(duration: 0.16)) {
@@ -78,37 +75,41 @@ struct SettingsView: View {
                             }
                         } label: {
                             Image(systemName: "minus")
-                                .font(.system(size: 10, weight: .semibold))
                         }
-                        .buttonStyle(.borderless)
-                        .controlSize(.small)
+                        .buttonStyle(MonochromeIconButtonStyle())
+                        .help("Remove secondary shortcut")
                     }
                 }
             } else if hotkeyManager.selectedHotkey1 != .none {
-                MonochromeDivider()
+                MonochromeDivider(inset: Spacing.iconRowInset)
 
-                Button {
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        hotkeyManager.selectedHotkey2 = .rightOption
+                HStack {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            hotkeyManager.selectedHotkey2 = .rightOption
+                        }
+                    } label: {
+                        Label("Add shortcut", systemImage: "plus")
                     }
-                } label: {
-                    Label("Add shortcut", systemImage: "plus")
+                    .buttonStyle(.secondaryAction(size: .small))
+
+                    Spacer()
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .padding(.vertical, 10)
+                .padding(.leading, Spacing.iconRowInset)
+                .frame(minHeight: 52)
             }
 
-            MonochromeDivider()
+            MonochromeDivider(inset: Spacing.iconRowInset)
 
             ExpandableSettingsRow(
                 isExpanded: $isCustomCancelExpanded,
                 isEnabled: $isCustomCancelEnabled,
-                label: "Custom cancel"
+                icon: "escape",
+                label: "Custom cancel",
+                subtitle: "Use your own shortcut to cancel a recording"
             ) {
-                compactLabeledRow("Shortcut") {
+                SettingsSubRow(title: "Shortcut") {
                     KeyboardShortcuts.Recorder(for: .cancelRecorder)
-                        .controlSize(.small)
                 }
             }
             .onChange(of: isCustomCancelEnabled) { _, isEnabled in
@@ -117,41 +118,46 @@ struct SettingsView: View {
                     isCustomCancelExpanded = false
                 }
             }
-
         }
     }
 
     private var recordingSection: some View {
-        MonochromeSettingsSection(title: "Recording") {
+        SettingsSection("Recording") {
             ExpandableSettingsRow(
                 isExpanded: $isSoundFeedbackExpanded,
                 isEnabled: $soundManager.isEnabled,
-                label: "Sound feedback"
+                icon: "speaker.wave.2",
+                label: "Sound feedback",
+                subtitle: "Play a sound when recording starts and stops"
             ) {
                 CustomSoundSettingsView()
             }
 
-            MonochromeDivider()
+            MonochromeDivider(inset: Spacing.iconRowInset)
 
             ExpandableSettingsRow(
                 isExpanded: $isMuteSystemExpanded,
                 isEnabled: $mediaController.isSystemMuteEnabled,
-                label: "Mute system audio"
+                icon: "speaker.slash",
+                label: "Mute system audio",
+                subtitle: "Silence other sounds while you dictate"
             ) {
-                compactLabeledRow("Resume delay") {
+                SettingsSubRow(title: "Resume delay") {
                     delayPicker(selection: $mediaController.audioResumptionDelay)
                 }
             }
 
-            MonochromeDivider()
+            MonochromeDivider(inset: Spacing.iconRowInset)
 
             ExpandableSettingsRow(
                 isExpanded: $isRestoreClipboardExpanded,
                 isEnabled: $restoreClipboardAfterPaste,
-                label: "Restore clipboard"
+                icon: "doc.on.clipboard",
+                label: "Restore clipboard",
+                subtitle: "Put your previous clipboard back after pasting"
             ) {
-                compactLabeledRow("Restore after") {
-                    Picker("", selection: $clipboardRestoreDelay) {
+                SettingsSubRow(title: "Restore after") {
+                    Picker("Restore after", selection: $clipboardRestoreDelay) {
                         Text("250 ms").tag(0.25)
                         Text("500 ms").tag(0.5)
                         Text("1 sec").tag(1.0)
@@ -162,20 +168,20 @@ struct SettingsView: View {
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
-                    .controlSize(.small)
-                    .frame(width: 95)
+                    .fixedSize()
                 }
             }
 
-            MonochromeDivider()
+            MonochromeDivider(inset: Spacing.iconRowInset)
 
             ExpandableSettingsRow(
                 isExpanded: $isPauseMediaExpanded,
                 isEnabled: $playbackController.isPauseMediaEnabled,
+                icon: "pause.circle",
                 label: "Pause playing media",
-                infoMessage: "Pauses media during recording and resumes it afterwards."
+                subtitle: "Pauses media during recording and resumes it afterwards"
             ) {
-                compactLabeledRow("Resume delay") {
+                SettingsSubRow(title: "Resume delay") {
                     delayPicker(selection: $mediaController.audioResumptionDelay)
                 }
             }
@@ -183,132 +189,110 @@ struct SettingsView: View {
     }
 
     private var applicationSection: some View {
-        MonochromeSettingsSection(title: "App") {
-            LaunchAtLogin.Toggle("Launch at login")
-                .font(.system(size: 13, weight: .regular, design: .rounded))
-                .fontWidth(.condensed)
-                .foregroundStyle(MonochromeStyle.primaryText)
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .tint(.accentColor)
-                .frame(minHeight: 44)
+        SettingsSection("App") {
+            SettingsRow(
+                icon: "power",
+                title: "Launch at login",
+                subtitle: "Open VoiceInk automatically when you log in"
+            ) {
+                LaunchAtLogin.Toggle("Launch at login")
+                    .labelsHidden()
+                    .appSwitch()
+            }
 
-            MonochromeDivider()
+            MonochromeDivider(inset: Spacing.iconRowInset)
 
-            HStack {
-                Text("Onboarding")
-                    .font(.system(size: 13, weight: .regular, design: .rounded))
-                    .fontWidth(.condensed)
-                    .foregroundStyle(MonochromeStyle.primaryText)
-
-                Spacer()
-
+            SettingsRow(
+                icon: "sparkles",
+                title: "Onboarding",
+                subtitle: "Show the welcome screens again on next launch"
+            ) {
                 Button("Reset") {
                     showResetOnboardingAlert = true
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.secondaryAction(size: .small))
             }
-            .frame(minHeight: 46)
         }
     }
 
     private var maintenanceSection: some View {
-        MonochromeSettingsSection(title: "Maintenance") {
+        SettingsSection("Maintenance") {
             Button {
                 withAnimation(.easeOut(duration: 0.16)) {
                     isMaintenanceExpanded.toggle()
                 }
             } label: {
-                HStack {
-                    Text("Backup & diagnostics")
-                        .font(.system(size: 13, weight: .regular, design: .rounded))
-                        .fontWidth(.condensed)
-                        .foregroundStyle(MonochromeStyle.primaryText)
-
-                    Spacer()
-
+                SettingsRow(
+                    icon: "wrench.and.screwdriver",
+                    title: "Backup & diagnostics",
+                    subtitle: "Export or import settings, logs, and system info"
+                ) {
                     Image(systemName: "chevron.forward")
-                        .font(.caption2.weight(.semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(isMaintenanceExpanded ? 90 : 0))
+                        .frame(width: 28, height: 28)
                 }
                 .contentShape(Rectangle())
-                .frame(minHeight: 46)
             }
             .buttonStyle(.plain)
 
             if isMaintenanceExpanded {
-                MonochromeDivider()
+                VStack(alignment: .leading, spacing: 0) {
+                    MonochromeDivider()
 
-                HStack(spacing: 8) {
-                    Button("Export") {
-                        ImportExportService.shared.exportSettings(
-                            hotkeyManager: hotkeyManager,
-                            mediaController: mediaController,
-                            playbackController: playbackController,
-                            soundManager: soundManager,
-                            modelContext: modelContext
-                        )
+                    SettingsSubRow(title: "Settings backup") {
+                        HStack(spacing: Spacing.s) {
+                            Button("Export") {
+                                ImportExportService.shared.exportSettings(
+                                    hotkeyManager: hotkeyManager,
+                                    mediaController: mediaController,
+                                    playbackController: playbackController,
+                                    soundManager: soundManager,
+                                    modelContext: modelContext
+                                )
+                            }
+
+                            Button("Import") {
+                                ImportExportService.shared.importSettings(
+                                    hotkeyManager: hotkeyManager,
+                                    mediaController: mediaController,
+                                    playbackController: playbackController,
+                                    soundManager: soundManager,
+                                    modelContext: modelContext
+                                )
+                            }
+                        }
+                        .buttonStyle(.secondaryAction(size: .small))
                     }
 
-                    Button("Import") {
-                        ImportExportService.shared.importSettings(
-                            hotkeyManager: hotkeyManager,
-                            mediaController: mediaController,
-                            playbackController: playbackController,
-                            soundManager: soundManager,
-                            modelContext: modelContext
-                        )
-                    }
+                    MonochromeDivider()
+
+                    DiagnosticsSettingsView()
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .padding(.vertical, 10)
-
-                MonochromeDivider()
-
-                DiagnosticsSettingsView()
-                    .padding(.vertical, 8)
+                .padding(.leading, Spacing.iconRowInset)
+                .padding(.bottom, Spacing.s)
             }
         }
-    }
-
-    private func compactLabeledRow<Content: View>(
-        _ title: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        HStack(spacing: 12) {
-            Text(title)
-                .font(.system(size: 13, weight: .regular, design: .rounded))
-                .fontWidth(.condensed)
-                .foregroundStyle(MonochromeStyle.primaryText)
-
-            Spacer(minLength: 16)
-
-            content()
-        }
-        .frame(minHeight: 46)
     }
 
     private func hotkeyPicker(
         binding: Binding<HotkeyManager.HotkeyOption>
     ) -> some View {
-        Picker("", selection: binding) {
+        Picker("Shortcut", selection: binding) {
             ForEach(HotkeyManager.HotkeyOption.allCases, id: \.self) { option in
                 Text(option.displayName).tag(option)
             }
         }
         .labelsHidden()
         .pickerStyle(.menu)
-        .controlSize(.small)
-        .frame(width: 155)
+        .fixedSize()
     }
 
     private func delayPicker(
         selection: Binding<Double>
     ) -> some View {
-        Picker("", selection: selection) {
+        Picker("Resume delay", selection: selection) {
             Text("0 sec").tag(0.0)
             Text("1 sec").tag(1.0)
             Text("2 sec").tag(2.0)
@@ -318,8 +302,7 @@ struct SettingsView: View {
         }
         .labelsHidden()
         .pickerStyle(.menu)
-        .controlSize(.small)
-        .frame(width: 82)
+        .fixedSize()
     }
 
 }
@@ -327,56 +310,42 @@ struct SettingsView: View {
 struct ExpandableSettingsRow<Content: View>: View {
     @Binding var isExpanded: Bool
     @Binding var isEnabled: Bool
+    var icon: String? = nil
     let label: String
+    var subtitle: String? = nil
     var infoMessage: String? = nil
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                HStack(spacing: 5) {
-                    Text(label)
-                        .font(.system(size: 13, weight: .regular, design: .rounded))
-                        .fontWidth(.condensed)
+            SettingsRow(icon: icon, title: label, subtitle: subtitle, infoMessage: infoMessage) {
+                HStack(spacing: Spacing.s) {
+                    Toggle(label, isOn: $isEnabled)
+                        .labelsHidden()
+                        .appSwitch()
 
-                    if let infoMessage {
-                        InfoTip(infoMessage)
+                    Button {
+                        guard isEnabled else { return }
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            isExpanded.toggle()
+                        }
+                    } label: {
+                        Image(systemName: "chevron.forward")
+                            .rotationEffect(.degrees(isEnabled && isExpanded ? 90 : 0))
                     }
+                    .buttonStyle(MonochromeIconButtonStyle())
+                    .disabled(!isEnabled)
+                    .help(isExpanded ? "Hide options" : "Show options")
                 }
-                .foregroundStyle(MonochromeStyle.primaryText)
-
-                Spacer(minLength: 14)
-
-                Toggle("", isOn: $isEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .tint(.accentColor)
-
-                Button {
-                    guard isEnabled else { return }
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        isExpanded.toggle()
-                    }
-                } label: {
-                    Image(systemName: "chevron.forward")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .rotationEffect(.degrees(isEnabled && isExpanded ? 90 : 0))
-                        .opacity(isEnabled ? 1 : 0.25)
-                }
-                .buttonStyle(MonochromeIconButtonStyle())
-                .disabled(!isEnabled)
-                .help(isExpanded ? "Hide options" : "Show options")
             }
-            .frame(minHeight: 46)
 
             if isEnabled && isExpanded {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
                     MonochromeDivider()
                     content()
                 }
-                .padding(.bottom, 9)
+                .padding(.leading, icon == nil ? 0 : Spacing.iconRowInset)
+                .padding(.bottom, Spacing.s)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }

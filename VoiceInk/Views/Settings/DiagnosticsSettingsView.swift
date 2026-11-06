@@ -8,48 +8,50 @@ struct DiagnosticsSettingsView: View {
     @State private var isSystemInfoCopied = false
 
     var body: some View {
-        LabeledContent {
-            HStack(spacing: 8) {
-                if let url = exportedLogURL {
-                    Button("Show in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([url])
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsSubRow(title: "Diagnostic logs") {
+                HStack(spacing: Spacing.s) {
+                    if isExportingLogs {
+                        ProgressView()
+                            .controlSize(.small)
                     }
 
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.green)
-                }
+                    if let url = exportedLogURL {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(MonochromeStyle.primaryText)
 
-                Button("Export") {
-                    exportDiagnosticLogs()
-                }
-                .disabled(isExportingLogs)
-            }
-        } label: {
-            HStack(spacing: 4) {
-                if isExportingLogs {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-                Text("Export Logs")
-            }
-        }
-        .alert("Export Failed", isPresented: $showLogExportError) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text(logExportError)
-        }
+                        Button("Show in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                        }
+                    }
 
-        LabeledContent("System Info") {
-            Button {
-                copySystemInfo()
-            } label: {
-                if isSystemInfoCopied {
-                    Label("Copied", systemImage: "checkmark")
-                } else {
-                    Text("Copy")
+                    Button("Export") {
+                        exportDiagnosticLogs()
+                    }
+                    .disabled(isExportingLogs)
                 }
+                .buttonStyle(.secondaryAction(size: .small))
             }
-            .buttonStyle(.bordered)
+            .alert("Export Failed", isPresented: $showLogExportError) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text(logExportError)
+            }
+
+            MonochromeDivider()
+
+            SettingsSubRow(title: "System info") {
+                Button {
+                    copySystemInfo()
+                } label: {
+                    if isSystemInfoCopied {
+                        Label("Copied", systemImage: "checkmark")
+                    } else {
+                        Text("Copy")
+                    }
+                }
+                .buttonStyle(.secondaryAction(size: .small))
+            }
         }
     }
 
