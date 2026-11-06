@@ -63,6 +63,7 @@ struct TranscriptionModelManagerTests {
         let manager = TranscriptionModelManager(
             userDefaults: defaults,
             hasAPIKey: { $0.lowercased() == "cartesia" },
+            hasHarnessLogin: { _ in false },
             isCohereDownloaded: { false }
         )
 
@@ -113,11 +114,12 @@ struct TranscriptionModelManagerTests {
     }
 
     @Test
-    func catalogContainsOnlyTheThreeRetainedModels() {
+    func catalogContainsTheRetainedAndHarnessModels() {
         #expect(PredefinedModels.models.map(\.name) == [
-            "cohere-transcribe-03-2026-local", "gpt-live-transcribe", "xai-stt"
+            "cohere-transcribe-03-2026-local", "gpt-live-transcribe", "xai-stt",
+            "claude-code-voice", "codex-dictation"
         ])
-        #expect(PredefinedModels.models.map(\.provider) == [.cohereTranscribe, .openAI, .xAI])
+        #expect(PredefinedModels.models.map(\.provider) == [.cohereTranscribe, .openAI, .xAI, .claudeCode, .codex])
     }
 
     @Test(arguments: ["ink-2", "apple-speech", "voxtral-mini-realtime-local", "old-custom-model"])

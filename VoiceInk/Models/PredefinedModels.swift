@@ -11,6 +11,9 @@ import Foundation
             if provider == .xAI {
                 return xAILanguages
             }
+            if provider == .claudeCode {
+                return claudeCodeLanguages
+            }
             return allLanguages
         }
     }
@@ -30,6 +33,29 @@ import Foundation
         "pt": "Portuguese",
         "vi": "Vietnamese",
         "zh": "Chinese"
+    ]
+
+    static let claudeCodeLanguages = [
+        "cs": "Czech",
+        "da": "Danish",
+        "de": "German",
+        "el": "Greek",
+        "en": "English",
+        "es": "Spanish",
+        "fr": "French",
+        "hi": "Hindi",
+        "id": "Indonesian",
+        "it": "Italian",
+        "ja": "Japanese",
+        "ko": "Korean",
+        "nl": "Dutch",
+        "no": "Norwegian",
+        "pl": "Polish",
+        "pt": "Portuguese",
+        "ru": "Russian",
+        "sv": "Swedish",
+        "tr": "Turkish",
+        "uk": "Ukrainian"
     ]
 
     static let xAILanguages = [
@@ -91,6 +117,27 @@ import Foundation
            accuracy: 0.98,
            isMultilingual: true,
            supportedLanguages: getLanguageDictionary(isMultilingual: true, provider: .xAI)
+       ),
+       // Coding-harness models: reuse the sign-in of Claude Code or Codex.
+       CloudModel(
+           name: "claude-code-voice",
+           displayName: "Claude Code Voice",
+           description: "The speech-to-text behind Claude Code's /voice, streamed live with your Claude Code sign-in. No API key needed.",
+           provider: .claudeCode,
+           speed: 0.98,
+           accuracy: 0.96,
+           isMultilingual: true,
+           supportedLanguages: getLanguageDictionary(isMultilingual: true, provider: .claudeCode)
+       ),
+       CloudModel(
+           name: "codex-dictation",
+           displayName: "Codex Dictation",
+           description: "The ChatGPT dictation the Codex app uses, with your Codex sign-in. Text arrives when you stop. No API key needed.",
+           provider: .codex,
+           speed: 0.95,
+           accuracy: 0.97,
+           isMultilingual: true,
+           supportedLanguages: getLanguageDictionary(isMultilingual: true, provider: .codex)
        ),
      ]
  

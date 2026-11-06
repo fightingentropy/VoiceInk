@@ -11,9 +11,9 @@ class TranscriptionServiceRegistry {
 
     private func fileService(for model: any TranscriptionModel) throws -> any TranscriptionService {
         switch model.provider {
-        case .cohereTranscribe:
+        case .cohereTranscribe, .claudeCode:
             throw TranscriptionCapabilityError.audioFileInputUnsupported(modelName: model.displayName)
-        case .openAI, .xAI:
+        case .openAI, .xAI, .codex:
             return cloudTranscriptionService
         }
     }
@@ -22,8 +22,11 @@ class TranscriptionServiceRegistry {
         switch model.provider {
         case .cohereTranscribe:
             return cohereTranscribeTranscriptionService
-        case .openAI, .xAI:
+        case .openAI, .xAI, .codex:
             return cloudTranscriptionService
+        case .claudeCode:
+            // Claude Code is streaming-only; createSession never asks for this.
+            throw TranscriptionCapabilityError.audioFileInputUnsupported(modelName: model.displayName)
         }
     }
 
@@ -61,7 +64,9 @@ class TranscriptionServiceRegistry {
             return model.name == "xai-stt"
         case .openAI:
             return model.name == "gpt-live-transcribe"
-        case .cohereTranscribe:
+        case .claudeCode:
+            return true
+        case .cohereTranscribe, .codex:
             return false
         }
     }

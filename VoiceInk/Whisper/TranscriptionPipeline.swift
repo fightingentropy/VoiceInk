@@ -106,6 +106,9 @@ class TranscriptionPipeline {
             let recoverySuggestion = (error as? LocalizedError)?.recoverySuggestion ?? ""
             let fullErrorText = recoverySuggestion.isEmpty ? errorDescription : "\(errorDescription) \(recoverySuggestion)"
             logger.error("❌ Transcription failed: \(fullErrorText, privacy: .public)")
+            if error is HarnessCredentialError {
+                NotificationManager.shared.showNotification(title: errorDescription, type: .error, duration: 5)
+            }
         }
 
         if shouldCancel() { await onCleanup(); return }

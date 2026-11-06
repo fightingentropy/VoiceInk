@@ -121,6 +121,9 @@ struct VoiceInkApp: App {
         Task { @MainActor in
             transcriptionModelManager.refreshAllAvailableModels()
             transcriptionModelManager.loadCurrentTranscriptionModel()
+            ClaudeCodeLoginKeeper.shared.start { [weak transcriptionModelManager] in
+                transcriptionModelManager?.currentTranscriptionModel?.provider == .claudeCode
+            }
         }
 
         // Reclaim disk from model engines that were removed from the app.

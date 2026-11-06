@@ -130,7 +130,7 @@ enum SystemResourceGuard {
         switch provider {
         case .cohereTranscribe:
             return .heavy
-        case .openAI, .xAI:
+        case .openAI, .xAI, .claudeCode, .codex:
             // Network-bound: negligible local thermal impact.
             return .light
         }

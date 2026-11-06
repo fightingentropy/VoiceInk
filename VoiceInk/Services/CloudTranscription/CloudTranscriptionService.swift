@@ -35,6 +35,7 @@ enum CloudTranscriptionError: Error, LocalizedError {
 final class CloudTranscriptionService: TranscriptionService, @unchecked Sendable {
     private lazy var openAITranscriptionService = OpenAITranscriptionService()
     private lazy var xAITranscriptionService = XAITranscriptionService()
+    private lazy var codexTranscriptionService = CodexTranscriptionService()
 
     init() {}
 
@@ -63,10 +64,19 @@ final class CloudTranscriptionService: TranscriptionService, @unchecked Sendable
                     prompt: transcriptionPrompt()
                 )
 
+            case .codex:
+                return try await codexTranscriptionService.transcribe(
+                    audioData: audioData,
+                    fileName: fileName,
+                    language: language
+                )
+
             default:
                 throw CloudTranscriptionError.unsupportedProvider
             }
         } catch let error as CloudTranscriptionError {
+            throw error
+        } catch let error as HarnessCredentialError {
             throw error
         } catch {
             throw CloudTranscriptionError.networkError(error)

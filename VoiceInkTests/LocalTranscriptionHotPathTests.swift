@@ -132,7 +132,9 @@ struct LocalTranscriptionHotPathTests {
         let registry = TranscriptionServiceRegistry()
         for model in PredefinedModels.models {
             let session = try registry.createSession(for: model)
-            if model.provider == .cohereTranscribe {
+            // Cohere transcribes locally and Codex uploads after the recording;
+            // every other retained model streams.
+            if model.provider == .cohereTranscribe || model.provider == .codex {
                 #expect(session is FileTranscriptionSession)
             } else {
                 #expect(session is StreamingTranscriptionSession)

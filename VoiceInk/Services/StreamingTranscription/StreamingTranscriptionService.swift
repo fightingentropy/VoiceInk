@@ -318,6 +318,8 @@ final class StreamingTranscriptionService: NSObject {
             return XAIStreamingProvider()
         case .openAI:
             return OpenAIStreamingProvider()
+        case .claudeCode:
+            return ClaudeCodeStreamingProvider()
         default:
             throw StreamingTranscriptionError.unsupportedProvider(String(describing: model.provider))
         }

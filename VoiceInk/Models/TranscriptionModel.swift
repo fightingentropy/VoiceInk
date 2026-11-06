@@ -5,11 +5,19 @@ enum ModelProvider: String, Codable, Hashable, CaseIterable, Sendable {
     case cohereTranscribe = "Cohere Transcribe"
     case openAI = "OpenAI"
     case xAI = "xAI"
+    case claudeCode = "Claude Code"
+    case codex = "Codex"
 }
 
 extension ModelProvider {
     var apiKeyProviderName: String {
         rawValue
+    }
+
+    /// Providers that sign in with a coding harness's saved login instead of
+    /// an API key stored in VoiceInk.
+    var usesHarnessLogin: Bool {
+        self == .claudeCode || self == .codex
     }
 }
 
@@ -36,9 +44,9 @@ extension TranscriptionModel {
         isMultilingualModel ? "Multilingual" : "English-only"
     }
 
-    // Cohere is a live-recorder path in the current app and does not accept file imports/retranscription.
+    // Cohere and Claude Code are live-recorder paths and do not accept file imports/retranscription.
     var supportsAudioFileTranscription: Bool {
-        provider != .cohereTranscribe
+        provider != .cohereTranscribe && provider != .claudeCode
     }
 }
 

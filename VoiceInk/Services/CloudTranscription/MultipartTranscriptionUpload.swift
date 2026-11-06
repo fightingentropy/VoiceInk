@@ -1,8 +1,8 @@
 import Foundation
 import os
 
-/// Multipart upload and response handling shared by the OpenAI and xAI file
-/// transcription endpoints.
+/// Multipart upload and response handling shared by the OpenAI, xAI and Codex
+/// file transcription endpoints.
 enum MultipartTranscriptionUpload {
     typealias FormField = (name: String, value: String)
 
@@ -15,7 +15,8 @@ enum MultipartTranscriptionUpload {
         audioData: Data,
         fileName: String,
         providerName: String,
-        logger: Logger
+        logger: Logger,
+        additionalHeaders: [String: String] = [:]
     ) async throws -> String {
         guard !audioData.isEmpty else {
             throw CloudTranscriptionError.noTranscriptionReturned
@@ -26,6 +27,9 @@ enum MultipartTranscriptionUpload {
         request.httpMethod = "POST"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        for (name, value) in additionalHeaders {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
 
         let body = requestBody(fields: fields, audioData: audioData, fileName: fileName, boundary: boundary)
         let (data, response) = try await URLSession.shared.upload(for: request, from: body)

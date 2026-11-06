@@ -112,16 +112,22 @@ final class StreamingTranscriptionSession: TranscriptionSession {
     private let fallbackService: (any TranscriptionService)?
     private var model: (any TranscriptionModel)?
     private var streamingFailed = false
+    private var streamingError: Error?
     private var isCancelled = false
     private var fallbackTask: Task<String, Error>?
+    private let reportStartupFailure: @MainActor (String) -> Void
     private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "StreamingTranscriptionSession")
 
     init(
         streamingService: StreamingTranscriptionService,
-        fallbackService: (any TranscriptionService)?
+        fallbackService: (any TranscriptionService)?,
+        reportStartupFailure: @escaping @MainActor (String) -> Void = { message in
+            NotificationManager.shared.showNotification(title: message, type: .error, duration: 5)
+        }
     ) {
         self.streamingService = streamingService
         self.fallbackService = fallbackService
+        self.reportStartupFailure = reportStartupFailure
     }
 
     var needsRecordedAudioFile: Bool {
@@ -131,12 +137,19 @@ final class StreamingTranscriptionSession: TranscriptionSession {
     func prepare(model: any TranscriptionModel) async throws -> (@Sendable (Data) -> Void)? {
         self.model = model
         isCancelled = false
+        streamingError = nil
         do {
             try await streamingService.startStreaming(model: model)
             logger.notice("Streaming connected for \(model.displayName, privacy: .public)")
         } catch {
             logger.error("❌ Failed to start streaming, will fall back to batch: \(error.localizedDescription, privacy: .public)")
             streamingFailed = true
+            streamingError = error
+            // Without a batch fallback this dictation cannot succeed, so say
+            // why now rather than after the user has finished speaking.
+            if fallbackService == nil, !isCancelled, !(error is CancellationError) {
+                reportStartupFailure(Self.message(for: error))
+            }
             return nil
         }
 
@@ -164,6 +177,7 @@ final class StreamingTranscriptionSession: TranscriptionSession {
                     throw CancellationError()
                 }
                 logger.error("❌ Streaming failed, falling back to batch: \(error.localizedDescription, privacy: .public)")
+                streamingError = error
                 streamingService.cancel()
             }
         } else {
@@ -174,6 +188,12 @@ final class StreamingTranscriptionSession: TranscriptionSession {
             throw CancellationError()
         }
         guard let fallbackService else {
+            if let streamingError {
+                throw StreamingTranscriptionSessionError.liveTranscriptionFailed(
+                    modelName: model.displayName,
+                    reason: Self.message(for: streamingError)
+                )
+            }
             throw StreamingTranscriptionSessionError.batchFallbackUnavailable(modelName: model.displayName)
         }
         logger.notice("Using file-based fallback for \(model.displayName, privacy: .public)")
@@ -193,15 +213,22 @@ final class StreamingTranscriptionSession: TranscriptionSession {
         fallbackTask = nil
         streamingService.cancel()
     }
+
+    private static func message(for error: Error) -> String {
+        (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    }
 }
 
 enum StreamingTranscriptionSessionError: LocalizedError {
     case batchFallbackUnavailable(modelName: String)
+    case liveTranscriptionFailed(modelName: String, reason: String)
 
     var errorDescription: String? {
         switch self {
         case let .batchFallbackUnavailable(modelName):
             return "\(modelName) is streaming-only. If live transcription startup fails, there is no batch fallback available for this model."
+        case let .liveTranscriptionFailed(modelName, reason):
+            return "\(modelName) live transcription failed: \(reason)"
         }
     }
 }

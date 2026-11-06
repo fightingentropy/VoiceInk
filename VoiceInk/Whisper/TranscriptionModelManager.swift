@@ -12,6 +12,7 @@ class TranscriptionModelManager: ObservableObject {
     private var cohereAvailabilityObserverTask: Task<Void, Never>?
     private let userDefaults: UserDefaults
     private let hasAPIKey: (String) -> Bool
+    private let hasHarnessLogin: (ModelProvider) -> Bool
     private let isCohereDownloaded: () -> Bool
     private let availableModels: () -> [any TranscriptionModel]
 
@@ -22,6 +23,16 @@ class TranscriptionModelManager: ObservableObject {
         hasAPIKey: @escaping (String) -> Bool = { provider in
             APIKeyManager.shared.hasAPIKey(forProvider: provider)
         },
+        hasHarnessLogin: @escaping (ModelProvider) -> Bool = { provider in
+            switch provider {
+            case .claudeCode:
+                return ClaudeCodeLogin.isInstalled()
+            case .codex:
+                return CodexLogin.hasStoredLogin()
+            default:
+                return false
+            }
+        },
         isCohereDownloaded: @escaping () -> Bool = {
             CohereNativeModelManager.shared.isModelDownloaded()
         },
@@ -29,6 +40,7 @@ class TranscriptionModelManager: ObservableObject {
     ) {
         self.userDefaults = userDefaults
         self.hasAPIKey = hasAPIKey
+        self.hasHarnessLogin = hasHarnessLogin
         self.isCohereDownloaded = isCohereDownloaded
         self.availableModels = availableModels
         self.allAvailableModels = availableModels()
@@ -52,6 +64,8 @@ class TranscriptionModelManager: ObservableObject {
                 return isCohereDownloaded()
             case .openAI, .xAI:
                 return hasAPIKey(model.provider.apiKeyProviderName)
+            case .claudeCode, .codex:
+                return hasHarnessLogin(model.provider)
             }
         }
     }
