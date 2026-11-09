@@ -106,8 +106,10 @@ class TranscriptionPipeline {
             let recoverySuggestion = (error as? LocalizedError)?.recoverySuggestion ?? ""
             let fullErrorText = recoverySuggestion.isEmpty ? errorDescription : "\(errorDescription) \(recoverySuggestion)"
             logger.error("❌ Transcription failed: \(fullErrorText, privacy: .public)")
-            if error is HarnessCredentialError {
-                NotificationManager.shared.showNotification(title: errorDescription, type: .error, duration: 5)
+            // Nothing is pasted after a failure, so say why. Otherwise the
+            // panel just closes and the dictation is lost without a word.
+            if let notice = Self.failureNotice(for: error, cancelled: shouldCancel()) {
+                NotificationManager.shared.showNotification(title: notice, type: .error, duration: 5)
             }
         }
 
@@ -133,6 +135,21 @@ class TranscriptionPipeline {
 
         await onDismiss()
         logger.notice("Transcription completed without history persistence")
+    }
+
+    /// The message to show when transcription fails, or nil when the user
+    /// cancelled. A cancelled request can surface as a wrapped network error
+    /// rather than a CancellationError, so the cancel flag is checked too.
+    nonisolated static func failureNotice(for error: Error, cancelled: Bool) -> String? {
+        if cancelled || error is CancellationError { return nil }
+
+        let localized = error as? LocalizedError
+        let description = (localized?.errorDescription ?? error.localizedDescription)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let suggestion = (localized?.recoverySuggestion ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let notice = [description, suggestion].filter { !$0.isEmpty }.joined(separator: " ")
+        return notice.isEmpty ? "Transcription failed. Nothing was pasted." : notice
     }
 
     /// Gating haystack for app-aware formatting rules: app name plus bundle

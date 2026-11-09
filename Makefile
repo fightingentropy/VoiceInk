@@ -48,6 +48,7 @@ test: prerequisites resolve-packages
 		-only-testing:VoiceInkTests/OpenAITranscriptionTests \
 		-only-testing:VoiceInkTests/StreamingTranscriptionServiceTests \
 		-only-testing:VoiceInkTests/TranscriptionModelManagerTests \
+		-only-testing:VoiceInkTests/TranscriptionPipelineTests \
 		-only-testing:VoiceInkTests/VoiceInkTests
 
 check: test
