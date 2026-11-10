@@ -10,7 +10,11 @@ class CursorPaster {
 
     static func pasteAtCursor(_ text: String) {
         let pasteboard = NSPasteboard.general
-        let shouldRestoreClipboard = UserDefaults.standard.bool(forKey: "restoreClipboardAfterPaste")
+        let accessibilityTrusted = AXIsProcessTrusted()
+        let shouldRestoreClipboard = shouldRestoreClipboard(
+            setting: UserDefaults.standard.bool(forKey: "restoreClipboardAfterPaste"),
+            accessibilityTrusted: accessibilityTrusted
+        )
 
         var savedContents: [(NSPasteboard.PasteboardType, Data)] = []
 
@@ -27,6 +31,16 @@ class CursorPaster {
         }
 
         _ = ClipboardManager.setClipboard(text, transient: shouldRestoreClipboard)
+
+        guard accessibilityTrusted else {
+            // Nothing will be pasted, so the clipboard is the only copy of the transcript.
+            logger.error("Accessibility not trusted — transcript left on the clipboard")
+            NotificationManager.shared.showNotification(
+                title: "Accessibility permission needed to paste. Transcript copied to the clipboard.",
+                type: .warning
+            )
+            return
+        }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             pasteFromClipboard()
@@ -45,6 +59,12 @@ class CursorPaster {
                 }
             }
         }
+    }
+
+    /// The previous clipboard is only put back after a paste that can actually happen.
+    /// Without Accessibility access nothing is pasted, and restoring would erase the transcript.
+    static func shouldRestoreClipboard(setting: Bool, accessibilityTrusted: Bool) -> Bool {
+        setting && accessibilityTrusted
     }
 
     // MARK: - CGEvent paste

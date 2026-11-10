@@ -3,6 +3,14 @@ import Testing
 @testable import VoiceInk
 
 struct TranscriptionPipelineTests {
+    @MainActor
+    @Test
+    func clipboardIsNotRestoredWhenAccessibilityBlocksThePaste() {
+        #expect(CursorPaster.shouldRestoreClipboard(setting: true, accessibilityTrusted: true))
+        #expect(!CursorPaster.shouldRestoreClipboard(setting: true, accessibilityTrusted: false))
+        #expect(!CursorPaster.shouldRestoreClipboard(setting: false, accessibilityTrusted: true))
+    }
+
     @Test
     func everyTranscriptionFailureProducesANotice() {
         #expect(
