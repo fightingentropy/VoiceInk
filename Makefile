@@ -48,6 +48,7 @@ test: prerequisites resolve-packages
 		-only-testing:VoiceInkTests/HarnessTranscriptionTests \
 		-only-testing:VoiceInkTests/ImportExportServiceTests \
 		-only-testing:VoiceInkTests/WordReplacementSortingTests \
+		-only-testing:VoiceInkTests/AccessibilityTrustWatcherTests \
 		-only-testing:VoiceInkTests/LocalTranscriptionHotPathTests \
 		-only-testing:VoiceInkTests/MediaControllerTests \
 		-only-testing:VoiceInkTests/OpenAITranscriptionTests \

@@ -44,3 +44,29 @@ struct WordReplacementSortingTests {
         #expect(originals(.replacementDesc) == ["banana", "Apple", "cherry"])
     }
 }
+
+struct AccessibilityTrustWatcherTests {
+    @Test
+    func givesUpAfterTheTimeoutWhenAccessIsNeverGranted() async {
+        let granted = await AccessibilityTrustWatcher.waitUntilTrusted(
+            isTrusted: { false }, interval: .milliseconds(5), timeout: .milliseconds(50))
+        #expect(!granted)
+    }
+
+    @Test
+    func stopsWhenCancelledEvenIfAccessIsLaterGranted() async {
+        let task = Task {
+            await AccessibilityTrustWatcher.waitUntilTrusted(
+                isTrusted: { false }, interval: .milliseconds(5), timeout: .seconds(60))
+        }
+        task.cancel()
+        #expect(await task.value == false)
+    }
+
+    @Test
+    func reportsGrantOnceTrusted() async {
+        let granted = await AccessibilityTrustWatcher.waitUntilTrusted(
+            isTrusted: { true }, interval: .milliseconds(5), timeout: .seconds(1))
+        #expect(granted)
+    }
+}

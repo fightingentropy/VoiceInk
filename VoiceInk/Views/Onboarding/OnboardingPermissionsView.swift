@@ -18,6 +18,23 @@ struct OnboardingPermission: Identifiable {
     }
 }
 
+enum AccessibilityTrustWatcher {
+    /// Polls until `isTrusted` is true. Returns false if the timeout passes or the task is cancelled.
+    static func waitUntilTrusted(
+        isTrusted: @Sendable () -> Bool,
+        interval: Duration = .milliseconds(500),
+        timeout: Duration = .seconds(300)
+    ) async -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        while !isTrusted() {
+            if Task.isCancelled || clock.now >= deadline { return false }
+            do { try await Task.sleep(for: interval) } catch { return false }
+        }
+        return !Task.isCancelled
+    }
+}
+
 struct OnboardingPermissionsView: View {
     @Binding var hasCompletedOnboarding: Bool
     @EnvironmentObject private var hotkeyManager: HotkeyManager
@@ -27,6 +44,7 @@ struct OnboardingPermissionsView: View {
     @State private var scale: CGFloat = 0.8
     @State private var opacity: CGFloat = 0
     @State private var showTutorial = false
+    @State private var accessibilityWatcher: Task<Void, Never>?
     
     private let permissions: [OnboardingPermission] = [
         OnboardingPermission(
@@ -218,6 +236,10 @@ struct OnboardingPermissionsView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
+        .onDisappear {
+            accessibilityWatcher?.cancel()
+            accessibilityWatcher = nil
+        }
         .onAppear {
             checkExistingPermissions()
             animateIn()
@@ -295,11 +317,15 @@ struct OnboardingPermissionsView: View {
             let options = ["AXTrustedCheckOptionPrompt" as CFString: true] as CFDictionary
             AXIsProcessTrustedWithOptions(options)
 
-            Task { @MainActor in
-                while !AXIsProcessTrusted() {
-                    try? await Task.sleep(nanoseconds: 500_000_000)
+            // One watcher at a time, tied to the step that asked for access,
+            // bounded in time and cancelled when the view goes away.
+            let stepIndex = currentPermissionIndex
+            accessibilityWatcher?.cancel()
+            accessibilityWatcher = Task { @MainActor in
+                let granted = await AccessibilityTrustWatcher.waitUntilTrusted(isTrusted: { AXIsProcessTrusted() })
+                if granted && !Task.isCancelled {
+                    permissionStates[stepIndex] = true
                 }
-                permissionStates[currentPermissionIndex] = true
             }
 
         case .keyboardShortcut:
