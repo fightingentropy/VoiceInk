@@ -920,11 +920,12 @@ enum SpokenPunctuationFormatter {
         "server", "staging", "v1", "v2", "v3", "web", "www",
     ]
 
+    // Pronouns and words that commonly end a dictated sentence ("call her",
+    // "keep it short", "next time") are left out so "... period" still converts.
     private static let nounContextPreviousWords: Set<String> = [
-        "a", "an", "the", "this", "that", "these", "those", "my", "your", "his", "her",
-        "its", "our", "their", "any", "each", "every", "some", "no", "another",
-        "in", "of", "per", "grace", "trial", "waiting", "cooling", "notice", "billing",
-        "probation", "time", "reporting", "sample", "short", "long",
+        "a", "an", "the", "this", "that", "these", "those", "my", "your", "our", "their",
+        "every", "another", "in", "of", "per", "grace", "trial", "waiting", "cooling",
+        "billing", "probation", "reporting", "sample",
     ]
 
     private static let dotRejectedPreviousWords: Set<String> = [
