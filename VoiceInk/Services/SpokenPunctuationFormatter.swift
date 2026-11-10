@@ -535,7 +535,7 @@ enum SpokenPunctuationFormatter {
             if checksFollowingOf, self.sentenceFinalNounHeads.contains(previousWord),
                let headIndex = tokens[..<startIndex].lastIndex(where: { $0.normalizedWord == previousWord }),
                let before = self.significantToken(before: headIndex, in: tokens)?.normalizedWord,
-               self.nounContextPreviousWords.contains(before)
+               self.determiners.contains(before)
             {
                 return true
             }
@@ -953,6 +953,13 @@ enum SpokenPunctuationFormatter {
         "a", "an", "the", "this", "that", "these", "those", "my", "your", "our", "their",
         "every", "another", "in", "of", "per", "grace", "trial", "waiting", "cooling",
         "billing", "probation", "reporting", "sample",
+    ]
+
+    // Determiners that open a noun phrase ("a short period"). Prepositions such
+    // as "of" and "in" and possessives are left out: "ran out of time period"
+    // and "thanks for your time period" end a sentence.
+    private static let determiners: Set<String> = [
+        "a", "an", "the", "this", "that", "these", "those", "another",
     ]
 
     private static let sentenceFinalNounHeads: Set<String> = [
