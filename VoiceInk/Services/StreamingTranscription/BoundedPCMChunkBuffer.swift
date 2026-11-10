@@ -5,6 +5,15 @@ import os
 final class BoundedPCMChunkBuffer: @unchecked Sendable {
     static let defaultCapacityBytes = 128_000
 
+    /// 16 kHz mono PCM16 is 32,000 bytes per second.
+    static let bytesPerSecond = 32_000
+
+    /// Capacity for audio held while a streaming session connects. Nothing
+    /// reads the startup buffer's trim flag, so overflow would silently lose
+    /// the start of the dictation; this covers the 10 second handshake
+    /// timeout with headroom (15 seconds, about 480 KB).
+    static let startupCapacityBytes = 15 * bytesPerSecond
+
     private let capacityBytes: Int
     private let sampleAlignmentBytes: Int
     private let logger: Logger?

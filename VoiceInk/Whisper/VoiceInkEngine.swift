@@ -170,7 +170,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
                     self.currentSession = session
 
                     let startupForwarder = BufferedPCMChunkForwarder(
-                        capacityBytes: BoundedPCMChunkBuffer.defaultCapacityBytes,
+                        capacityBytes: BoundedPCMChunkBuffer.startupCapacityBytes,
                         logger: self.logger,
                         label: "Streaming startup"
                     )

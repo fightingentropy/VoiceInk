@@ -55,6 +55,20 @@ struct LocalTranscriptionHotPathTests {
     }
 
     @Test
+    func startupBufferHoldsAudioForLongerThanTheHandshakeTimeout() {
+        // The handshake can take up to 10 seconds; nothing checks the startup
+        // buffer for trimmed audio, so it must not trim within that window.
+        let handshakeSeconds = 12
+        let forwarder = BufferedPCMChunkForwarder(capacityBytes: BoundedPCMChunkBuffer.startupCapacityBytes)
+
+        for _ in 0 ..< handshakeSeconds * 10 {
+            forwarder.send(Data(repeating: 1, count: BoundedPCMChunkBuffer.bytesPerSecond / 10))
+        }
+
+        #expect(!forwarder.hasTrimmedAudio)
+    }
+
+    @Test
     func coherePCMDecoderNormalizesRecorderBytes() throws {
         let pcm = Data([
             0x00, 0x00,
