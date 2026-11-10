@@ -43,6 +43,7 @@ test: prerequisites resolve-packages
 		-only-testing:VoiceInkTests/AudioDeviceSwitchTests \
 		-only-testing:VoiceInkTests/CohereNativeFoundationTests \
 		-only-testing:VoiceInkTests/DictationFormattingTests \
+		-only-testing:VoiceInkTests/DictionaryImportPlanTests \
 		-only-testing:VoiceInkTests/EphemeralTranscriptionPolicyTests \
 		-only-testing:VoiceInkTests/HarnessTranscriptionTests \
 		-only-testing:VoiceInkTests/ImportExportServiceTests \

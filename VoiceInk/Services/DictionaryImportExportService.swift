@@ -86,47 +86,21 @@ final class DictionaryImportExportService {
                 // Fetch existing word replacements from SwiftData
                 let replacementsDescriptor = FetchDescriptor<WordReplacement>()
                 let existingReplacements = (try? context.fetch(replacementsDescriptor)) ?? []
-                var addedCount = 0
-                var updatedCount = 0
-
-                // Import word replacements
-                for (importedKey, importedReplacement) in importedData.wordReplacements {
-                    let normalizedImportedKey = self.normalizeReplacementKey(importedKey)
-                    let importedWords = self.extractWords(from: normalizedImportedKey)
-
-                    // Check for conflicts and update existing replacements
-                    for existingReplacement in existingReplacements {
-                        var existingWords = self.extractWords(from: existingReplacement.originalText)
-                        var modified = false
-
-                        for importedWord in importedWords {
-                            if let index = existingWords.firstIndex(where: { $0.lowercased() == importedWord.lowercased() }) {
-                                existingWords.remove(at: index)
-                                modified = true
-                            }
-                        }
-
-                        if modified {
-                            if existingWords.isEmpty {
-                                context.delete(existingReplacement)
-                            } else {
-                                existingReplacement.originalText = existingWords.joined(separator: ", ")
-                            }
-                            updatedCount += 1
-                        }
-                    }
-
-                    // Add new replacement
-                    let newReplacement = WordReplacement(originalText: normalizedImportedKey, replacementText: importedReplacement)
-                    context.insert(newReplacement)
-                    addedCount += 1
+                let plan = Self.importPlan(
+                    existingKeys: existingReplacements.map(\.originalText),
+                    imported: importedData.wordReplacements
+                )
+                for entry in plan.entries {
+                    context.insert(WordReplacement(originalText: entry.originalText, replacementText: entry.replacementText))
                 }
+                let addedCount = plan.entries.count
+                let skippedCount = plan.skippedCount
 
                 // Save all changes
                 try context.save()
 
                 var message = "Dictionary data imported successfully from \(url.lastPathComponent).\n\n"
-                message += "Word Replacements: \(addedCount) added, \(updatedCount) updated"
+                message += "Word Replacements: \(addedCount) added, \(skippedCount) skipped because they already exist"
 
                 self.showAlert(title: "Import Successful", message: message)
 
@@ -140,12 +114,33 @@ final class DictionaryImportExportService {
         }
     }
 
-    private func normalizeReplacementKey(_ key: String) -> String {
-        let words = extractWords(from: key)
-        return words.joined(separator: ", ")
+    /// Existing items win: imported tokens that already exist (case-insensitively), in the
+    /// current dictionary or an earlier imported entry, are dropped; an entry left with no
+    /// tokens is skipped. Nothing existing is edited or deleted.
+    nonisolated static func importPlan(
+        existingKeys: [String],
+        imported: [String: String]
+    ) -> (entries: [(originalText: String, replacementText: String)], skippedCount: Int) {
+        var taken = Set(existingKeys.flatMap(extractWords(from:)).map { $0.lowercased() })
+        var entries: [(originalText: String, replacementText: String)] = []
+        var skipped = 0
+
+        for (importedKey, replacement) in imported.sorted(by: { $0.key < $1.key }) {
+            var kept: [String] = []
+            for word in extractWords(from: importedKey) where !taken.contains(word.lowercased()) {
+                taken.insert(word.lowercased())
+                kept.append(word)
+            }
+            if kept.isEmpty {
+                skipped += 1
+            } else {
+                entries.append((kept.joined(separator: ", "), replacement))
+            }
+        }
+        return (entries, skipped)
     }
 
-    private func extractWords(from key: String) -> [String] {
+    nonisolated static func extractWords(from key: String) -> [String] {
         return key
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
