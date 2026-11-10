@@ -18,7 +18,21 @@ final class MediaController: ObservableObject, @unchecked Sendable {
         didSet { UserDefaults.standard.set(audioResumptionDelay, forKey: "audioResumptionDelay") }
     }
 
+    /// Test seams for the CoreAudio calls. Nil in the app.
+    private var readMutedOverride: (() -> Bool)?
+    private var writeMutedOverride: ((Bool) -> Bool)?
+
     private init() {}
+
+    init(
+        isSystemMuteEnabled: Bool,
+        readMuted: @escaping () -> Bool,
+        writeMuted: @escaping (Bool) -> Bool
+    ) {
+        self.isSystemMuteEnabled = isSystemMuteEnabled
+        self.readMutedOverride = readMuted
+        self.writeMutedOverride = writeMuted
+    }
 
     func muteSystemAudio() async -> Bool {
         guard isSystemMuteEnabled else { return false }
@@ -74,6 +88,21 @@ final class MediaController: ObservableObject, @unchecked Sendable {
         await task.value
     }
 
+    /// Undo this app's mute right away, without the resumption delay. Used when
+    /// the app quits mid-recording: the delayed unmute would never run and the
+    /// Mac would stay muted. Leaves the output alone if the user had muted it
+    /// themselves before recording.
+    func restoreSystemAudioForTermination() {
+        unmuteTask?.cancel()
+        unmuteTask = nil
+        muteGeneration += 1
+
+        if didMuteAudio && !wasAudioMutedBeforeRecording {
+            _ = setSystemMuted(false)
+        }
+        didMuteAudio = false
+    }
+
     private func getDefaultOutputDevice() -> AudioDeviceID? {
         var deviceID = AudioDeviceID(0)
         var propertySize = UInt32(MemoryLayout<AudioDeviceID>.size)
@@ -97,6 +126,7 @@ final class MediaController: ObservableObject, @unchecked Sendable {
     }
 
     private func isSystemAudioMuted() -> Bool {
+        if let readMutedOverride { return readMutedOverride() }
         guard let deviceID = getDefaultOutputDevice() else { return false }
 
         var muted: UInt32 = 0
@@ -118,6 +148,7 @@ final class MediaController: ObservableObject, @unchecked Sendable {
     }
 
     private func setSystemMuted(_ muted: Bool) -> Bool {
+        if let writeMutedOverride { return writeMutedOverride(muted) }
         guard let deviceID = getDefaultOutputDevice() else { return false }
 
         var muteValue: UInt32 = muted ? 1 : 0

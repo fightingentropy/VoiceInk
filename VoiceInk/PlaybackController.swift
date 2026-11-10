@@ -119,6 +119,30 @@ class PlaybackController: ObservableObject {
         await task.value
     }
 
+    /// Resume media this app paused, immediately, when the app quits
+    /// mid-recording (the delayed resume would never run).
+    func resumeMediaForTermination() {
+        resumeTask?.cancel()
+        resumeTask = nil
+
+        defer {
+            wasPlayingWhenRecordingStarted = false
+            originalMediaAppBundleId = nil
+        }
+
+        guard isPauseMediaEnabled,
+              wasPlayingWhenRecordingStarted,
+              let bundleId = originalMediaAppBundleId,
+              isAppStillRunning(bundleId: bundleId),
+              let currentTrackInfo = lastKnownTrackInfo,
+              currentTrackInfo.payload.bundleIdentifier == bundleId,
+              currentTrackInfo.payload.isPlaying == false else {
+            return
+        }
+
+        Self.sendMediaPlayPauseKey()
+    }
+
     /// Simulate the hardware media Play/Pause key (NX_KEYTYPE_PLAY = 16).
     /// Some apps (e.g. Plexamp) ignore the MediaRemote `play` command but
     /// respond to the same HID key event the physical F8 key produces.

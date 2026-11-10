@@ -47,6 +47,7 @@ test: prerequisites resolve-packages
 		-only-testing:VoiceInkTests/HarnessTranscriptionTests \
 		-only-testing:VoiceInkTests/ImportExportServiceTests \
 		-only-testing:VoiceInkTests/LocalTranscriptionHotPathTests \
+		-only-testing:VoiceInkTests/MediaControllerTests \
 		-only-testing:VoiceInkTests/OpenAITranscriptionTests \
 		-only-testing:VoiceInkTests/StreamingTranscriptionServiceTests \
 		-only-testing:VoiceInkTests/TranscriptionModelManagerTests \

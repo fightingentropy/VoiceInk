@@ -443,6 +443,10 @@ class VoiceInkEngine: NSObject, ObservableObject {
         requestCancellation()
         cancelTranscriptionSessions(fileManager: fileManager)
         discardRecordedFile(fileManager: fileManager)
+        // Recording mutes the output and may pause media, and the delayed
+        // restore in Recorder never runs once the app is exiting.
+        MediaController.shared.restoreSystemAudioForTermination()
+        PlaybackController.shared.resumeMediaForTermination()
     }
 
     func cleanupResources() async {
