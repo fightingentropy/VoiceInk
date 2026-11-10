@@ -488,7 +488,9 @@ enum SpokenPunctuationFormatter {
             }
             if matched,
                !rule.rejectsNounContext ||
-               !self.hasNounContext(in: tokens, startIndex: index, endIndex: cursor),
+               !self.hasNounContext(
+                   in: tokens, startIndex: index, endIndex: cursor, checksFollowingOf: rule.symbol != "\""
+               ),
                !rule.requiresSymbolContext ||
                self.hasSymbolContext(in: tokens, startIndex: index, endIndex: cursor),
                !rule.requiresDotContext ||
@@ -512,14 +514,17 @@ enum SpokenPunctuationFormatter {
     /// possessive or common compound modifier ("the grace period", "a dash of
     /// salt"), before "of", or when the transcript already ends the phrase with
     /// a question mark ("what is the grace period?").
-    private static func hasNounContext(in tokens: [Token], startIndex: Int, endIndex: Int) -> Bool {
+    private static func hasNounContext(
+        in tokens: [Token], startIndex: Int, endIndex: Int, checksFollowingOf: Bool = true
+    ) -> Bool {
         if let previousWord = self.significantToken(before: startIndex, in: tokens)?.normalizedWord,
            self.nounContextPreviousWords.contains(previousWord)
         {
             return true
         }
         guard let next = self.significantToken(atOrAfter: endIndex, in: tokens) else { return false }
-        if next.normalizedWord == "of" { return true }
+        // "quote of course" is dictation, so quotes skip the "of" check.
+        if checksFollowingOf, next.normalizedWord == "of" { return true }
         return next.text?.first == "?"
     }
 

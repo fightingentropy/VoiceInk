@@ -47,6 +47,12 @@ struct DictationFormattingTests {
         #expect(SpokenPunctuationFormatter.apply("talk to you next time period") == "talk to you next time.")
     }
 
+    @Test func spokenQuoteConvertsBeforeOf() {
+        #expect(
+            SpokenPunctuationFormatter.apply("he said quote of course unquote") == "he said \"of course unquote"
+        )
+    }
+
     @Test func wordReplacementMatchesEntriesStartingOrEndingWithSymbols() {
         #expect(WordReplacementService.replacing("c++", with: "C++", in: "I write c++ daily") == "I write C++ daily")
         #expect(WordReplacementService.replacing("c++", with: "C++", in: "I write c++") == "I write C++")
