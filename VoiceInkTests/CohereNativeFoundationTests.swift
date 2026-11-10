@@ -366,6 +366,18 @@ struct CohereNativeFoundationTests {
     }
 
     @Test
+    func nativeRuntimeRetriesClipsThatOnlyHitTheEstimatedBudget() {
+        #expect(CohereNativeRuntime.shouldRetryWithFullBudget(
+            stopReason: .maxNewTokens, generatedTokenCount: 191, availableNewTokens: 1_000))
+        #expect(!CohereNativeRuntime.shouldRetryWithFullBudget(
+            stopReason: .maxNewTokens, generatedTokenCount: 1_000, availableNewTokens: 1_000))
+        #expect(!CohereNativeRuntime.shouldRetryWithFullBudget(
+            stopReason: .endOfText, generatedTokenCount: 50, availableNewTokens: 1_000))
+        #expect(!CohereNativeRuntime.shouldRetryWithFullBudget(
+            stopReason: .noSpeech, generatedTokenCount: 0, availableNewTokens: 1_000))
+    }
+
+    @Test
     func nativeRuntimeRecommendedTokenBudgetRespectsSequenceLimit() {
         let budget = CohereNativeRuntime.recommendedMaxNewTokens(
             audioSampleCount: 40 * 16_000,

@@ -1,5 +1,6 @@
 import Foundation
 import MLX
+import os
 
 struct CohereNativeBootstrap: Sendable {
     let modelDirectory: URL
@@ -25,6 +26,7 @@ struct CohereNativeGenerationResult: Sendable {
 
 actor CohereNativeRuntime {
     static let shared = CohereNativeRuntime()
+    private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "CohereNativeRuntime")
     private static let minimumDefaultNewTokens = 48
     private static let maximumDefaultNewTokens = 192
     private static let estimatedTokensPerSecond = 5.0
@@ -140,14 +142,38 @@ actor CohereNativeRuntime {
             maxClipDuration: audioConfiguration.maxClipDuration,
             boundarySearchDuration: audioConfiguration.overlapDuration
         )
-        let chunkResults = try chunkRanges.map { range in
-            try transcribe(
-                audioSamples: Array(audioSamples[range]),
+        let chunkResults = try chunkRanges.map { range -> CohereNativeGenerationResult in
+            let clip = Array(audioSamples[range])
+            let result = try transcribe(
+                audioSamples: clip,
                 bootstrap: bootstrap,
                 preparedState: preparedState,
                 eosTokenID32: eosTokenID32,
                 noSpeechTokenID32: noSpeechTokenID32,
                 requestedMaxNewTokens: requestedMaxNewTokens
+            )
+
+            // The duration-based default budget is only an estimate. Dense
+            // speech can run past it, so a clip that hit the budget is decoded
+            // again with everything the decoder can hold instead of silently
+            // dropping the tail. A caller-supplied budget is left alone.
+            let availableNewTokens = max(1, bootstrap.config.decoder.config.maxSequenceLength - bootstrap.promptTokenIDs32.count)
+            guard requestedMaxNewTokens == nil,
+                  Self.shouldRetryWithFullBudget(
+                    stopReason: result.stopReason,
+                    generatedTokenCount: result.generatedTokenIDs.count,
+                    availableNewTokens: availableNewTokens
+                  ) else {
+                return result
+            }
+            logger.notice("Cohere clip hit the default token budget; retrying with the full decoder budget")
+            return try transcribe(
+                audioSamples: clip,
+                bootstrap: bootstrap,
+                preparedState: preparedState,
+                eosTokenID32: eosTokenID32,
+                noSpeechTokenID32: noSpeechTokenID32,
+                requestedMaxNewTokens: availableNewTokens
             )
         }
 
@@ -353,6 +379,16 @@ actor CohereNativeRuntime {
         let loadedPreparedState = try CohereNativeEncoderLoader.loadPreparedState(from: bootstrap)
         preparedStates[modelReference] = loadedPreparedState
         return loadedPreparedState
+    }
+
+    /// True when a clip stopped only because it ran out of its estimated
+    /// budget and the decoder still has room for more tokens.
+    static func shouldRetryWithFullBudget(
+        stopReason: CohereNativeGenerationStopReason,
+        generatedTokenCount: Int,
+        availableNewTokens: Int
+    ) -> Bool {
+        stopReason == .maxNewTokens && generatedTokenCount < availableNewTokens
     }
 
     static func recommendedMaxNewTokens(

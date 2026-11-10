@@ -60,6 +60,9 @@ final class CohereTranscribeTranscriptionService: PCMBufferTranscriptionService,
         logger.notice(
             "Cohere MLX transcription completed with stop reason \(String(describing: result.stopReason), privacy: .public) and \(result.generatedTokenIDs.count, privacy: .public) generated tokens"
         )
+        if result.stopReason == .maxNewTokens {
+            logger.warning("Cohere MLX transcription reached the decoder token limit; the end of the dictation may be missing")
+        }
         return result.text
     }
 }
