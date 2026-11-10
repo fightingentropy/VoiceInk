@@ -366,6 +366,41 @@ struct CohereNativeFoundationTests {
     }
 
     @Test
+    func failedModelDownloadsDoNotLeaveTemporaryFiles() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cohere-download-test-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let remote = URL(string: "https://example.invalid/file")!
+
+        func makeTemp() throws -> URL {
+            let url = directory.appendingPathComponent("tmp-" + UUID().uuidString)
+            try Data("error body".utf8).write(to: url)
+            return url
+        }
+
+        for status in [404, 500] {
+            let temp = try makeTemp()
+            let destination = directory.appendingPathComponent("dest-\(status)")
+            let response = HTTPURLResponse(url: remote, statusCode: status, httpVersion: nil, headerFields: nil)!
+            #expect(throws: (any Error).self) {
+                try CohereNativeModelManager.finalizeDownload(
+                    temporaryURL: temp, response: response, filename: "f", destinationURL: destination)
+            }
+            #expect(!FileManager.default.fileExists(atPath: temp.path))
+            #expect(!FileManager.default.fileExists(atPath: destination.path))
+        }
+
+        let temp = try makeTemp()
+        let destination = directory.appendingPathComponent("dest-ok")
+        let ok = HTTPURLResponse(url: remote, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        try CohereNativeModelManager.finalizeDownload(
+            temporaryURL: temp, response: ok, filename: "f", destinationURL: destination)
+        #expect(FileManager.default.fileExists(atPath: destination.path))
+        #expect(!FileManager.default.fileExists(atPath: temp.path))
+    }
+
+    @Test
     func nativeRuntimeRetriesClipsThatOnlyHitTheEstimatedBudget() {
         #expect(CohereNativeRuntime.shouldRetryWithFullBudget(
             stopReason: .maxNewTokens, generatedTokenCount: 191, availableNewTokens: 1_000))

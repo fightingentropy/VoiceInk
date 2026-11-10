@@ -215,19 +215,41 @@ final class CohereNativeModelManager: ObservableObject {
             request: request,
             progressKey: progressKey
         )
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw CohereNativeModelError.invalidResponse
-        }
-
-        guard (200...299).contains(httpResponse.statusCode) else {
-            if httpResponse.statusCode == 404 {
-                throw CohereNativeModelError.fileNotFound(filename)
-            }
-            throw CohereNativeModelError.httpError(httpResponse.statusCode)
-        }
-
-        try FileManager.default.moveItem(at: temporaryURL, to: destinationURL)
+        try Self.finalizeDownload(
+            temporaryURL: temporaryURL,
+            response: response,
+            filename: filename,
+            destinationURL: destinationURL
+        )
         return destinationURL
+    }
+
+    /// Moves a finished download into place if the server answered 2xx. The
+    /// temporary file is removed on every other path so error bodies and
+    /// failed moves don't pile up in the temporary directory.
+    nonisolated static func finalizeDownload(
+        temporaryURL: URL,
+        response: URLResponse,
+        filename: String,
+        destinationURL: URL
+    ) throws {
+        do {
+            guard let httpResponse = response as? HTTPURLResponse else {
+                throw CohereNativeModelError.invalidResponse
+            }
+
+            guard (200...299).contains(httpResponse.statusCode) else {
+                if httpResponse.statusCode == 404 {
+                    throw CohereNativeModelError.fileNotFound(filename)
+                }
+                throw CohereNativeModelError.httpError(httpResponse.statusCode)
+            }
+
+            try FileManager.default.moveItem(at: temporaryURL, to: destinationURL)
+        } catch {
+            try? FileManager.default.removeItem(at: temporaryURL)
+            throw error
+        }
     }
 
     /// `URLSession.download(for:delegate:)` doesn't reliably deliver
