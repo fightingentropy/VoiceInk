@@ -22,6 +22,9 @@ class Recorder: NSObject, ObservableObject {
     /// Dedicated serial queue for hardware setup.
     private let audioSetupQueue = DispatchQueue(label: "com.fightingentropy.voiceink.audioSetup", qos: .userInitiated)
     private var audioRestorationTask: Task<Void, Never>?
+    /// Pauses media and mutes the system after recording starts. stopRecording
+    /// cancels and awaits it so a late mute cannot land after the restore.
+    private var audioDuckingTask: Task<Void, Never>?
     private var hasDetectedAudioInCurrentSession = false
     private let smoothedValuesLock = NSLock()
     private var smoothedAverage: Float = 0
@@ -150,11 +153,12 @@ class Recorder: NSObject, ObservableObject {
             audioRestorationTask?.cancel()
             audioRestorationTask = nil
 
-            Task { [weak self] in
-                guard let self = self else { return }
-                await self.playbackController.pauseMedia()
-                _ = await self.mediaController.muteSystemAudio()
-            }
+            let mediaController = mediaController
+            let playbackController = playbackController
+            audioDuckingTask = Self.startDucking(
+                pause: { await playbackController.pauseMedia() },
+                mute: { _ = await mediaController.muteSystemAudio() }
+            )
 
             audioLevelCheckTask?.cancel()
             audioMeterUpdateTask?.cancel()
@@ -189,8 +193,26 @@ class Recorder: NSObject, ObservableObject {
         }
     }
 
+    /// Pauses media, then mutes unless cancelled in between.
+    static func startDucking(
+        pause: @escaping @MainActor () async -> Void,
+        mute: @escaping @MainActor () async -> Void
+    ) -> Task<Void, Never> {
+        Task { @MainActor in
+            await pause()
+            guard !Task.isCancelled else { return }
+            await mute()
+        }
+    }
+
     func stopRecording() async {
         logger.notice("stopRecording called")
+        // Let any in-flight pause/mute settle before the restore below, so a very
+        // short recording cannot leave the Mac muted or the music paused.
+        let duckingTask = audioDuckingTask
+        audioDuckingTask = nil
+        duckingTask?.cancel()
+        await duckingTask?.value
         audioLevelCheckTask?.cancel()
         audioMeterUpdateTask?.cancel()
         audioMeterUpdateTask = nil
@@ -316,6 +338,7 @@ class Recorder: NSObject, ObservableObject {
         audioLevelCheckTask?.cancel()
         audioMeterUpdateTask?.cancel()
         audioRestorationTask?.cancel()
+        audioDuckingTask?.cancel()
         if let observer = deviceSwitchObserver.value {
             NotificationCenter.default.removeObserver(observer)
         }

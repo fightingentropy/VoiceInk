@@ -39,3 +39,36 @@ struct MediaControllerTests {
         #expect(output.muted)
     }
 }
+
+@MainActor
+struct RecorderDuckingTests {
+    private final class Log {
+        var events: [String] = []
+    }
+
+    @Test
+    func cancellingBeforeThePauseFinishesSkipsTheMute() async {
+        let log = Log()
+        let task = Recorder.startDucking(
+            pause: {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                log.events.append("pause")
+            },
+            mute: { log.events.append("mute") }
+        )
+        task.cancel()
+        await task.value
+        #expect(log.events == ["pause"])
+    }
+
+    @Test
+    func uncancelledDuckingPausesThenMutes() async {
+        let log = Log()
+        let task = Recorder.startDucking(
+            pause: { log.events.append("pause") },
+            mute: { log.events.append("mute") }
+        )
+        await task.value
+        #expect(log.events == ["pause", "mute"])
+    }
+}

@@ -49,6 +49,7 @@ test: prerequisites resolve-packages
 		-only-testing:VoiceInkTests/LocalTranscriptionHotPathTests \
 		-only-testing:VoiceInkTests/MediaControllerTests \
 		-only-testing:VoiceInkTests/OpenAITranscriptionTests \
+		-only-testing:VoiceInkTests/RecorderDuckingTests \
 		-only-testing:VoiceInkTests/StreamingTranscriptionServiceTests \
 		-only-testing:VoiceInkTests/TranscriptionModelManagerTests \
 		-only-testing:VoiceInkTests/TranscriptionPipelineTests \
