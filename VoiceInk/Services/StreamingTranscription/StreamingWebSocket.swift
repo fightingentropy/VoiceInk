@@ -6,19 +6,55 @@ enum StreamingWebSocket {
 
     /// Runs a provider's session handshake, failing with `.timeout` if it does
     /// not complete within 10 seconds.
-    static func withHandshakeTimeout(_ handshake: @escaping @Sendable () async throws -> Void) async throws {
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask {
-                try await handshake()
-            }
+    ///
+    /// `URLSessionWebSocketTask.receive()` ignores task cancellation, so a
+    /// handshake blocked on a silent server would keep the group waiting past
+    /// the deadline. `onTimeout` must cancel the underlying socket so the
+    /// pending receive throws and the handshake child ends.
+    static func withHandshakeTimeout(
+        timeoutNanoseconds: UInt64 = handshakeTimeoutNanoseconds,
+        onTimeout: @escaping @Sendable () -> Void,
+        _ handshake: @escaping @Sendable () async throws -> Void
+    ) async throws {
+        let timedOut = TimeoutFlag()
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    try await handshake()
+                }
 
-            group.addTask {
-                try await Task.sleep(nanoseconds: handshakeTimeoutNanoseconds)
-                throw StreamingTranscriptionError.timeout
-            }
+                group.addTask {
+                    try await Task.sleep(nanoseconds: timeoutNanoseconds)
+                    timedOut.set()
+                    onTimeout()
+                    throw StreamingTranscriptionError.timeout
+                }
 
-            defer { group.cancelAll() }
-            try await group.next()
+                defer { group.cancelAll() }
+                try await group.next()
+            }
+        } catch {
+            // Cancelling the socket makes the handshake fail too, and that
+            // error can arrive first; the cause is still the timeout.
+            if timedOut.isSet { throw StreamingTranscriptionError.timeout }
+            throw error
+        }
+    }
+
+    private final class TimeoutFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+
+        var isSet: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return value
+        }
+
+        func set() {
+            lock.lock()
+            value = true
+            lock.unlock()
         }
     }
 

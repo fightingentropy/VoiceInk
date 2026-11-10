@@ -119,7 +119,9 @@ actor XAIStreamingProvider: StreamingTranscriptionProvider {
     }
 
     private func waitForSessionStarted(on task: URLSessionWebSocketTask) async throws {
-        try await StreamingWebSocket.withHandshakeTimeout { [weak self] in
+        try await StreamingWebSocket.withHandshakeTimeout(
+            onTimeout: { task.cancel(with: .goingAway, reason: nil) }
+        ) { [weak self] in
             guard let self else {
                 throw StreamingTranscriptionError.connectionFailed("Streaming provider was released")
             }

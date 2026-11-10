@@ -167,7 +167,9 @@ actor OpenAIStreamingProvider: StreamingTranscriptionProvider {
         language: String?,
         prompt: String?
     ) async throws {
-        try await StreamingWebSocket.withHandshakeTimeout { [weak self] in
+        try await StreamingWebSocket.withHandshakeTimeout(
+            onTimeout: { task.cancel(with: .goingAway, reason: nil) }
+        ) { [weak self] in
             guard let self else {
                 throw StreamingTranscriptionError.connectionFailed("Streaming provider was released")
             }

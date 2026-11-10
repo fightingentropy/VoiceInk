@@ -18,6 +18,31 @@ struct StreamingTranscriptionServiceTests {
     )
 
     @Test
+    func handshakeTimeoutCancelsTheSocketSoABlockedReceiveEnds() async {
+        // Stands in for URLSessionWebSocketTask.receive(): it ignores task
+        // cancellation and only ends when the socket itself is cancelled.
+        let socket = UncancellableReceive()
+        let started = Date()
+
+        do {
+            try await StreamingWebSocket.withHandshakeTimeout(
+                timeoutNanoseconds: 100_000_000,
+                onTimeout: { socket.cancel() }
+            ) {
+                try await socket.receive()
+            }
+            Issue.record("Expected the handshake to time out")
+        } catch {
+            if case .timeout? = error as? StreamingTranscriptionError {
+            } else {
+                Issue.record("Expected a timeout, got \(error)")
+            }
+        }
+
+        #expect(Date().timeIntervalSince(started) < 5)
+    }
+
+    @Test
     func startStopCanBeRepeatedOnTheSameService() async throws {
         let first = FakeStreamingProvider(committedSegments: ["first"])
         let second = FakeStreamingProvider(committedSegments: ["second"])
@@ -620,5 +645,34 @@ private final class RecordingFallbackTranscriptionService: TranscriptionService,
             try await Task.sleep(nanoseconds: delayNanoseconds)
         }
         return "fallback"
+    }
+}
+
+
+private final class UncancellableReceive: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Error>?
+    private var isCancelled = false
+
+    func receive() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            lock.lock()
+            if isCancelled {
+                lock.unlock()
+                continuation.resume(throwing: URLError(.cancelled))
+            } else {
+                self.continuation = continuation
+                lock.unlock()
+            }
+        }
+    }
+
+    func cancel() {
+        lock.lock()
+        isCancelled = true
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        pending?.resume(throwing: URLError(.cancelled))
     }
 }

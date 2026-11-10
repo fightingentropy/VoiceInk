@@ -76,7 +76,9 @@ actor ClaudeCodeStreamingProvider: StreamingTranscriptionProvider {
             // The service sends nothing until it hears audio, so the first
             // KeepAlive doubles as the handshake: it only completes once the
             // upgrade succeeded, and fails fast on a rejected sign-in.
-            try await StreamingWebSocket.withHandshakeTimeout {
+            try await StreamingWebSocket.withHandshakeTimeout(
+                onTimeout: { task.cancel(with: .goingAway, reason: nil) }
+            ) {
                 try await task.send(.string(Self.keepAliveMessage))
             }
         } catch {
