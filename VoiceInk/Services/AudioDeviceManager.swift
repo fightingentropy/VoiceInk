@@ -42,6 +42,11 @@ final class AudioDeviceManager: ObservableObject, @unchecked Sendable {
 
     var isRecordingActive: Bool = false
 
+    /// The device the live recording is bound to. System Default mode does not
+    /// keep a selected device, so the manager tracks this to notice when the
+    /// bound device disappears mid-recording.
+    var recordingDeviceID: AudioDeviceID?
+
     /// Device queries are IPC calls into the audio server that can stall on
     /// Bluetooth or aggregate devices, so they run here instead of on the main
     /// thread. Serial, so results reach the main thread in order.
@@ -451,6 +456,9 @@ final class AudioDeviceManager: ObservableObject, @unchecked Sendable {
             guard let self = self else { return }
 
             if self.inputMode == .systemDefault {
+                if self.isRecordingActive {
+                    self.switchSystemDefaultRecordingIfNeeded()
+                }
                 return
             }
 
@@ -502,6 +510,47 @@ final class AudioDeviceManager: ObservableObject, @unchecked Sendable {
         }
     }
     
+    /// Picks the device a System Default recording must move to, or nil when it
+    /// can keep going. Prefers the current system default, then any available
+    /// input.
+    static func systemDefaultSwitchTarget(
+        recordingDeviceID: AudioDeviceID?,
+        availableDeviceIDs: [AudioDeviceID],
+        systemDefaultDeviceID: AudioDeviceID?,
+        fallbackDeviceID: AudioDeviceID?
+    ) -> AudioDeviceID? {
+        guard let recordingDeviceID, !availableDeviceIDs.contains(recordingDeviceID) else {
+            return nil
+        }
+        if let systemDefaultDeviceID, availableDeviceIDs.contains(systemDefaultDeviceID) {
+            return systemDefaultDeviceID
+        }
+        return fallbackDeviceID
+    }
+
+    private func switchSystemDefaultRecordingIfNeeded() {
+        guard let currentID = recordingDeviceID, !isDeviceAvailable(currentID) else { return }
+        logger.warning("🎙️ Recording device \(currentID, privacy: .public) no longer available - requesting switch")
+
+        guard let deviceID = Self.systemDefaultSwitchTarget(
+            recordingDeviceID: currentID,
+            availableDeviceIDs: availableDevices.map { $0.id },
+            systemDefaultDeviceID: getSystemDefaultDevice(),
+            fallbackDeviceID: findBestAvailableDevice()
+        ) else {
+            logger.error("No audio input devices available!")
+            NotificationCenter.default.post(name: .toggleMiniRecorder, object: nil)
+            return
+        }
+
+        recordingDeviceID = deviceID
+        NotificationCenter.default.post(
+            name: .audioDeviceSwitchRequired,
+            object: nil,
+            userInfo: ["newDeviceID": deviceID]
+        )
+    }
+
     private func getDeviceUID(deviceID: AudioDeviceID) -> String? {
         getDeviceStringProperty(
             deviceID: deviceID,

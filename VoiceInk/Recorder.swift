@@ -127,6 +127,7 @@ class Recorder: NSObject, ObservableObject {
         hasDetectedAudioInCurrentSession = false
 
         let deviceID = deviceManager.getCurrentDevice()
+        deviceManager.recordingDeviceID = deviceID
 
         do {
             let coreAudioRecorder = CoreAudioRecorder()
@@ -226,6 +227,7 @@ class Recorder: NSObject, ObservableObject {
             _ = await (unmute, resume)
         }
         deviceManager.isRecordingActive = false
+        deviceManager.recordingDeviceID = nil
     }
 
     private func handleRecordingError(_ error: Error) async {
