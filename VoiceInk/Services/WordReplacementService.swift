@@ -51,7 +51,10 @@ final class WordReplacementService: @unchecked Sendable {
             )
         }
 
-        let pattern = "\\b\(NSRegularExpression.escapedPattern(for: original))\\b"
+        // \b needs a word character on one side, so it never matches around
+        // entries that start or end with a symbol ("C++", ".net", "@handle").
+        // Lookarounds give the same boundary for word edges and also work here.
+        let pattern = "(?<!\\w)\(NSRegularExpression.escapedPattern(for: original))(?!\\w)"
         guard let regex = wordBoundaryRegexes.regex(for: pattern, options: .caseInsensitive) else {
             return text
         }

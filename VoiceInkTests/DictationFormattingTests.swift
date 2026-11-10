@@ -41,6 +41,19 @@ struct DictationFormattingTests {
         #expect(SpokenPunctuationFormatter.apply("note colon call him") == "note: call him")
     }
 
+    @Test func wordReplacementMatchesEntriesStartingOrEndingWithSymbols() {
+        #expect(WordReplacementService.replacing("c++", with: "C++", in: "I write c++ daily") == "I write C++ daily")
+        #expect(WordReplacementService.replacing("c++", with: "C++", in: "I write c++") == "I write C++")
+        #expect(WordReplacementService.replacing(".net", with: ".NET", in: "use .net now") == "use .NET now")
+        #expect(WordReplacementService.replacing("@handle", with: "@Handle", in: "ping @handle today") == "ping @Handle today")
+    }
+
+    @Test func wordReplacementKeepsWholeWordBoundaries() {
+        #expect(WordReplacementService.replacing("cat", with: "dog", in: "cat concatenate cat.") == "dog concatenate dog.")
+        #expect(WordReplacementService.replacing("@handle", with: "X", in: "mail a@handle") == "mail a@handle")
+        #expect(WordReplacementService.replacing("c++", with: "C++", in: "abc++") == "abc++")
+    }
+
     @Test func spokenPunctuationConvertsCodeAndContactPunctuation() {
         #expect(
             SpokenPunctuationFormatter.apply(
