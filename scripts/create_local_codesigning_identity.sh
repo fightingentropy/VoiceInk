@@ -5,7 +5,8 @@ set -euo pipefail
 name="${1:-VoiceInk}"
 keychain="${KEYCHAIN_PATH:-$HOME/Library/Keychains/login.keychain-db}"
 tmpdir="$(mktemp -d)"
-p12_password="${P12_PASSWORD:-voiceink-local}"
+# The p12 only exists for the import below; use a throwaway random password unless one is given.
+p12_password="${P12_PASSWORD:-$(openssl rand -hex 16)}"
 
 cleanup() {
     rm -rf "$tmpdir"
@@ -57,12 +58,12 @@ openssl pkcs12 \
 security import "$tmpdir/$name.p12" \
     -k "$keychain" \
     -P "$p12_password" \
-    -A \
+    -T /usr/bin/codesign \
     -f pkcs12 >/dev/null
 
 security add-trusted-cert \
-    -d \
     -r trustRoot \
+    -p codeSign \
     -k "$keychain" \
     "$tmpdir/$name.cert.pem" >/dev/null
 

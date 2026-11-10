@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import VoiceInk
 
@@ -68,5 +69,23 @@ struct AccessibilityTrustWatcherTests {
         let granted = await AccessibilityTrustWatcher.waitUntilTrusted(
             isTrusted: { true }, interval: .milliseconds(5), timeout: .seconds(1))
         #expect(granted)
+    }
+}
+
+struct LocalCodesigningScriptTests {
+    private func script() throws -> String {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        return try String(contentsOf: root.appendingPathComponent("scripts/create_local_codesigning_identity.sh"), encoding: .utf8)
+    }
+
+    @Test
+    func signingKeyIsLimitedToCodesignAndTrustToCodeSigning() throws {
+        let text = try script()
+        let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        #expect(!lines.contains("-A \\"))
+        #expect(lines.contains("-T /usr/bin/codesign \\"))
+        #expect(!lines.contains("-d \\"))
+        #expect(lines.contains("-p codeSign \\"))
+        #expect(!text.contains("voiceink-local"))
     }
 }
