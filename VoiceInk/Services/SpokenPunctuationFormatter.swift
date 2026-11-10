@@ -522,7 +522,29 @@ enum SpokenPunctuationFormatter {
         {
             return true
         }
-        guard let next = self.significantToken(atOrAfter: endIndex, in: tokens) else { return false }
+        let next = self.significantToken(atOrAfter: endIndex, in: tokens)
+        if let previousWord = self.significantToken(before: startIndex, in: tokens)?.normalizedWord {
+            // Words that can end a dictated sentence ("call her period") but
+            // also head a compound noun ("notice period is thirty days").
+            if checksFollowingOf, self.sentenceFinalNounHeads.contains(previousWord),
+               let nextWord = next?.normalizedWord, self.continuationWords.contains(nextWord)
+            {
+                return true
+            }
+            // "a short period", "the notice period": an article before the head.
+            if checksFollowingOf, self.sentenceFinalNounHeads.contains(previousWord),
+               let headIndex = tokens[..<startIndex].lastIndex(where: { $0.normalizedWord == previousWord }),
+               let before = self.significantToken(before: headIndex, in: tokens)?.normalizedWord,
+               self.nounContextPreviousWords.contains(before)
+            {
+                return true
+            }
+            // A quote mark never follows these determiners or modifiers.
+            if !checksFollowingOf, self.quoteRejectedPreviousWords.contains(previousWord) {
+                return true
+            }
+        }
+        guard let next else { return false }
         // "quote of course" is dictation, so quotes skip the "of" check.
         if checksFollowingOf, next.normalizedWord == "of" { return true }
         return next.text?.first == "?"
@@ -931,6 +953,21 @@ enum SpokenPunctuationFormatter {
         "a", "an", "the", "this", "that", "these", "those", "my", "your", "our", "their",
         "every", "another", "in", "of", "per", "grace", "trial", "waiting", "cooling",
         "billing", "probation", "reporting", "sample",
+    ]
+
+    private static let sentenceFinalNounHeads: Set<String> = [
+        "time", "notice", "short", "long", "her", "his", "its", "no", "any", "each", "some",
+    ]
+
+    // Words that continue a clause after a noun ("the notice period is ...").
+    private static let continuationWords: Set<String> = [
+        "is", "was", "are", "were", "will", "would", "has", "have", "had", "can", "could",
+        "should", "must", "may", "might", "does", "did", "ends", "begins", "starts", "lasts",
+        "for",
+    ]
+
+    private static let quoteRejectedPreviousWords: Set<String> = [
+        "her", "his", "its", "no", "any", "each", "some", "notice", "short", "long",
     ]
 
     private static let dotRejectedPreviousWords: Set<String> = [

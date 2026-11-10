@@ -47,6 +47,21 @@ struct DictationFormattingTests {
         #expect(SpokenPunctuationFormatter.apply("talk to you next time period") == "talk to you next time.")
     }
 
+    @Test func spokenPunctuationLeavesCompoundNounsAndDeterminerQuotes() {
+        #expect(
+            SpokenPunctuationFormatter.apply("The notice period is thirty days") == "The notice period is thirty days"
+        )
+        #expect(
+            SpokenPunctuationFormatter.apply("During that time period was quiet") == "During that time period was quiet"
+        )
+        #expect(SpokenPunctuationFormatter.apply("A short period") == "A short period")
+        #expect(SpokenPunctuationFormatter.apply("her quote is famous") == "her quote is famous")
+        #expect(SpokenPunctuationFormatter.apply("his quote was long") == "his quote was long")
+        #expect(SpokenPunctuationFormatter.apply("there is no quote here") == "there is no quote here")
+        #expect(SpokenPunctuationFormatter.apply("some quote works") == "some quote works")
+        #expect(SpokenPunctuationFormatter.apply("keep it short period") == "keep it short.")
+    }
+
     @Test func spokenQuoteConvertsBeforeOf() {
         #expect(
             SpokenPunctuationFormatter.apply("he said quote of course unquote") == "he said \"of course unquote"
