@@ -115,7 +115,7 @@ class TranscriptionPipeline {
 
         if shouldCancel() { await onCleanup(); return }
 
-        if let textToPaste = finalPastedText {
+        if let textToPaste = finalPastedText, Self.hasTextToPaste(textToPaste) {
             try? await Task.sleep(nanoseconds: 50_000_000)
             if shouldCancel() {
                 await onCleanup()
@@ -135,6 +135,13 @@ class TranscriptionPipeline {
 
         await onDismiss()
         logger.notice("Transcription completed without history persistence")
+    }
+
+    /// An empty or whitespace-only transcript (silence, an accidental hotkey
+    /// tap) has nothing to paste. Pasting it would type a stray trailing space
+    /// and overwrite the user's clipboard.
+    nonisolated static func hasTextToPaste(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// The message to show when transcription fails, or nil when the user

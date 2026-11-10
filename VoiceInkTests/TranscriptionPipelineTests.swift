@@ -48,6 +48,13 @@ struct TranscriptionPipelineTests {
     }
 
     @Test
+    func emptyTranscriptHasNothingToPaste() {
+        #expect(!TranscriptionPipeline.hasTextToPaste(""))
+        #expect(!TranscriptionPipeline.hasTextToPaste(" \n\t"))
+        #expect(TranscriptionPipeline.hasTextToPaste("hello"))
+    }
+
+    @Test
     func cancellationProducesNoNotice() {
         #expect(TranscriptionPipeline.failureNotice(for: CancellationError(), cancelled: false) == nil)
         // A cancelled URLSession request reaches the pipeline as a wrapped
