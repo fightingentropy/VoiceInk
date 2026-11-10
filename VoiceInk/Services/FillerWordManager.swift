@@ -4,8 +4,10 @@ final class FillerWordManager: ObservableObject, @unchecked Sendable {
     static let shared = FillerWordManager()
 
     static let defaultFillerWords = [
-        "uh", "um", "uhm", "umm", "uhh", "uhhh", "ah", "eh",
-        "hmm", "hm", "mmm", "mm", "mh", "ha", "ehh"
+        // "mm" (millimetres), "ha" (hectares, laughter) and "ah" are real words and units
+        // in ordinary dictation, so they are not removed by default.
+        "uh", "um", "uhm", "umm", "uhh", "uhhh", "eh",
+        "hmm", "hm", "mmm", "mh", "ehh"
     ]
 
     private let fillerWordsKey = "FillerWords"

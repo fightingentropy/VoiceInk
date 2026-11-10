@@ -425,6 +425,19 @@ struct DictationFormattingTests {
         #expect(stripped.split(separator: " ").joined(separator: " ") == "so I think, yes. Umbrella stays.")
     }
 
+    @Test func defaultFillerWordsLeaveUnitsAndTheirPunctuationAlone() throws {
+        let regex = try #require(
+            FillerWordManager.makeFillerWordsRegex(for: FillerWordManager.defaultFillerWords)
+        )
+        let text = "The board is 5 mm. The field is 3 ha. Um, hello."
+        let stripped = regex.stringByReplacingMatches(
+            in: text,
+            range: NSRange(text.startIndex..., in: text),
+            withTemplate: ""
+        )
+        #expect(stripped.split(separator: " ").joined(separator: " ") == "The board is 5 mm. The field is 3 ha. hello.")
+    }
+
     @Test func fillerWordRegexIsNilForAnEmptyList() {
         #expect(FillerWordManager.makeFillerWordsRegex(for: []) == nil)
     }
