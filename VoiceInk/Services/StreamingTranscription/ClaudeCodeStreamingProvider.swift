@@ -18,13 +18,15 @@ actor ClaudeCodeStreamingProvider: StreamingTranscriptionProvider {
 
     private static let keepAliveIntervalNanoseconds: UInt64 = 8_000_000_000
     /// After CloseStream, finish once the server has been quiet this long…
-    private static let finalizeNoDataNanoseconds: UInt64 = 1_500_000_000
+    private static let defaultFinalizeNoDataNanoseconds: UInt64 = 1_500_000_000
     /// …and never wait longer than this overall.
-    private static let finalizeSafetyNanoseconds: UInt64 = 5_000_000_000
+    private static let defaultFinalizeSafetyNanoseconds: UInt64 = 5_000_000_000
 
     typealias TokenProvider = @Sendable () async throws -> String
 
     private let tokenProvider: TokenProvider
+    private let finalizeNoDataNanoseconds: UInt64
+    private let finalizeSafetyNanoseconds: UInt64
     private var webSocketTask: URLSessionWebSocketTask?
     private var receiveTask: Task<Void, Never>?
     private var keepAliveTask: Task<Void, Never>?
@@ -38,8 +40,14 @@ actor ClaudeCodeStreamingProvider: StreamingTranscriptionProvider {
 
     nonisolated let transcriptionEvents: AsyncStream<StreamingTranscriptionEvent>
 
-    init(tokenProvider: @escaping TokenProvider = ClaudeCodeStreamingProvider.signedInAccessToken) {
+    init(
+        tokenProvider: @escaping TokenProvider = ClaudeCodeStreamingProvider.signedInAccessToken,
+        finalizeNoDataNanoseconds: UInt64 = ClaudeCodeStreamingProvider.defaultFinalizeNoDataNanoseconds,
+        finalizeSafetyNanoseconds: UInt64 = ClaudeCodeStreamingProvider.defaultFinalizeSafetyNanoseconds
+    ) {
         self.tokenProvider = tokenProvider
+        self.finalizeNoDataNanoseconds = finalizeNoDataNanoseconds
+        self.finalizeSafetyNanoseconds = finalizeSafetyNanoseconds
         (transcriptionEvents, eventsContinuation) = AsyncStream.makeStream(
             of: StreamingTranscriptionEvent.self
         )
@@ -109,9 +117,7 @@ actor ClaudeCodeStreamingProvider: StreamingTranscriptionProvider {
             throw StreamingTranscriptionError.notConnected
         }
 
-        hasSentCloseStream = true
-        keepAliveTask?.cancel()
-        keepAliveTask = nil
+        markCloseStreamSent()
         try await webSocketTask.send(.string(Self.closeStreamMessage))
         startFinalizeTimers()
     }
@@ -235,9 +241,9 @@ actor ClaudeCodeStreamingProvider: StreamingTranscriptionProvider {
                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             pendingSegment = text
             eventsContinuation.yield(.partial(text: text))
-            if hasSentCloseStream {
-                noDataTimer?.cancel()
-                noDataTimer = nil
+            if hasSentCloseStream, !hasFinalized {
+                // Still talking: restart the quiet period instead of ending it.
+                startNoDataTimer()
             }
         case "TranscriptEndpoint":
             promotePendingSegment()
@@ -263,14 +269,28 @@ actor ClaudeCodeStreamingProvider: StreamingTranscriptionProvider {
         pendingSegment = ""
     }
 
-    private func startFinalizeTimers() {
+    func markCloseStreamSent() {
+        hasSentCloseStream = true
+        keepAliveTask?.cancel()
+        keepAliveTask = nil
+    }
+
+    private func startNoDataTimer() {
+        noDataTimer?.cancel()
+        let quietPeriod = finalizeNoDataNanoseconds
         noDataTimer = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: Self.finalizeNoDataNanoseconds)
+            try? await Task.sleep(nanoseconds: quietPeriod)
             guard !Task.isCancelled else { return }
             await self?.finalize()
         }
+    }
+
+    func startFinalizeTimers() {
+        startNoDataTimer()
+        safetyTimer?.cancel()
+        let safetyPeriod = finalizeSafetyNanoseconds
         safetyTimer = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: Self.finalizeSafetyNanoseconds)
+            try? await Task.sleep(nanoseconds: safetyPeriod)
             guard !Task.isCancelled else { return }
             await self?.finalize()
         }

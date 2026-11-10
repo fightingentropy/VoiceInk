@@ -178,6 +178,36 @@ struct HarnessTranscriptionTests {
     }
 
     @Test
+    func claudeCodeFinalizesAfterTheServerGoesQuietEvenWhenALatePartialArrives() async throws {
+        let provider = ClaudeCodeStreamingProvider(
+            tokenProvider: { "unused" },
+            finalizeNoDataNanoseconds: 200_000_000,
+            finalizeSafetyNanoseconds: 3_000_000_000
+        )
+        var events = provider.transcriptionEvents.makeAsyncIterator()
+
+        await provider.markCloseStreamSent()
+        await provider.startFinalizeTimers()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        await provider.handle(.init(type: "TranscriptText", data: "late words"))
+
+        // The quiet period restarts at the partial, so finalization follows
+        // well before the safety timer (3 s) would end the wait.
+        let started = Date()
+        var sawFinalized = false
+        while let event = await events.next() {
+            if case .finalized = event {
+                sawFinalized = true
+                break
+            }
+        }
+
+        #expect(sawFinalized)
+        #expect(Date().timeIntervalSince(started) < 1.5)
+        await provider.disconnect()
+    }
+
+    @Test
     func claudeCodeStartupFailureIsReportedImmediatelyAndOnStop() async throws {
         let model = try #require(PredefinedModels.models.first { $0.provider == .claudeCode })
         let streamingService = StreamingTranscriptionService(providerFactory: { _ in
