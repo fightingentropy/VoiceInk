@@ -40,10 +40,12 @@ test: prerequisites resolve-packages
 		-derivedDataPath "$(CHECK_DERIVED_DATA)" \
 		CODE_SIGNING_ALLOWED=NO \
 		test \
+		-only-testing:VoiceInkTests/AudioDeviceSwitchTests \
 		-only-testing:VoiceInkTests/CohereNativeFoundationTests \
 		-only-testing:VoiceInkTests/DictationFormattingTests \
 		-only-testing:VoiceInkTests/EphemeralTranscriptionPolicyTests \
 		-only-testing:VoiceInkTests/HarnessTranscriptionTests \
+		-only-testing:VoiceInkTests/ImportExportServiceTests \
 		-only-testing:VoiceInkTests/LocalTranscriptionHotPathTests \
 		-only-testing:VoiceInkTests/OpenAITranscriptionTests \
 		-only-testing:VoiceInkTests/StreamingTranscriptionServiceTests \
