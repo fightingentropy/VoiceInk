@@ -25,3 +25,22 @@ struct DictionaryImportPlanTests {
         #expect(plan.skippedCount == 1)
     }
 }
+
+struct WordReplacementSortingTests {
+    private let items = [
+        WordReplacement(originalText: "banana", replacementText: "Zed"),
+        WordReplacement(originalText: "Apple", replacementText: "yak"),
+        WordReplacement(originalText: "cherry", replacementText: "Xray"),
+    ]
+
+    @Test
+    func sortsEachModeCaseInsensitively() {
+        func originals(_ mode: SortMode) -> [String] {
+            WordReplacementSorting.sorted(items, by: mode).map(\.originalText)
+        }
+        #expect(originals(.originalAsc) == ["Apple", "banana", "cherry"])
+        #expect(originals(.originalDesc) == ["cherry", "banana", "Apple"])
+        #expect(originals(.replacementAsc) == ["cherry", "Apple", "banana"])
+        #expect(originals(.replacementDesc) == ["banana", "Apple", "cherry"])
+    }
+}

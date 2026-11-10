@@ -17,6 +17,20 @@ enum SortColumn {
     case replacement
 }
 
+enum WordReplacementSorting {
+    static func sorted(_ items: [WordReplacement], by mode: SortMode) -> [WordReplacement] {
+        func order(_ key: KeyPath<WordReplacement, String>, _ result: ComparisonResult) -> [WordReplacement] {
+            items.sorted { $0[keyPath: key].localizedCaseInsensitiveCompare($1[keyPath: key]) == result }
+        }
+        switch mode {
+        case .originalAsc: return order(\.originalText, .orderedAscending)
+        case .originalDesc: return order(\.originalText, .orderedDescending)
+        case .replacementAsc: return order(\.replacementText, .orderedAscending)
+        case .replacementDesc: return order(\.replacementText, .orderedDescending)
+        }
+    }
+}
+
 struct WordReplacementView: View {
     @Query private var wordReplacements: [WordReplacement]
     @Environment(\.modelContext) private var modelContext
@@ -36,18 +50,9 @@ struct WordReplacementView: View {
     }
 
     private var sortedReplacements: [WordReplacement] {
-        switch sortMode {
-        case .originalAsc:
-            return wordReplacements.sorted { $0.originalText.localizedCaseInsensitiveCompare($1.originalText) == .orderedAscending }
-        case .originalDesc:
-            return wordReplacements.sorted { $0.originalText.localizedCaseInsensitiveCompare($1.originalText) == .orderedDescending }
-        case .replacementAsc:
-            return wordReplacements.sorted { $0.replacementText.localizedCaseInsensitiveCompare($1.replacementText) == .orderedAscending }
-        case .replacementDesc:
-            return wordReplacements.sorted { $0.replacementText.localizedCaseInsensitiveCompare($1.replacementText) == .orderedDescending }
-        }
+        WordReplacementSorting.sorted(wordReplacements, by: sortMode)
     }
-    
+
     private func toggleSort(for column: SortColumn) {
         switch column {
         case .original:
@@ -130,6 +135,8 @@ struct WordReplacementView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 36)
             } else {
+                // Sort once per body evaluation, not once per row.
+                let rows = sortedReplacements
                 VStack(spacing: 0) {
                     HStack(spacing: Spacing.m) {
                         sortHeader("Original", column: .original, isActive: sortMode == .originalAsc || sortMode == .originalDesc, isAscending: sortMode == .originalAsc)
@@ -148,7 +155,7 @@ struct WordReplacementView: View {
                     MonochromeDivider()
 
                     LazyVStack(spacing: 0) {
-                        ForEach(sortedReplacements) { replacement in
+                        ForEach(rows) { replacement in
                             ReplacementRow(
                                 original: replacement.originalText,
                                 replacement: replacement.replacementText,
@@ -156,7 +163,7 @@ struct WordReplacementView: View {
                                 onEdit: { editingReplacement = replacement }
                             )
 
-                            if replacement.id != sortedReplacements.last?.id {
+                            if replacement.id != rows.last?.id {
                                 MonochromeDivider()
                                     .padding(.horizontal, Spacing.card)
                             }
