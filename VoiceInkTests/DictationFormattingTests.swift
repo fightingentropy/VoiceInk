@@ -18,6 +18,29 @@ struct DictationFormattingTests {
         )
     }
 
+    @Test func spokenPunctuationLeavesOrdinaryUsesOfAmbiguousWords() {
+        #expect(
+            SpokenPunctuationFormatter.apply("What is the grace period?") == "What is the grace period?"
+        )
+        #expect(
+            SpokenPunctuationFormatter.apply("Add a dash of salt") == "Add a dash of salt"
+        )
+        #expect(
+            SpokenPunctuationFormatter.apply("That quote is from a book") == "That quote is from a book"
+        )
+        #expect(
+            SpokenPunctuationFormatter.apply("The colon is part of the bowel") == "The colon is part of the bowel"
+        )
+        #expect(
+            SpokenPunctuationFormatter.apply("It is a long time period of rest") == "It is a long time period of rest"
+        )
+    }
+
+    @Test func spokenPunctuationStillConvertsSentenceEndingPeriod() {
+        #expect(SpokenPunctuationFormatter.apply("I am done period") == "I am done.")
+        #expect(SpokenPunctuationFormatter.apply("note colon call him") == "note: call him")
+    }
+
     @Test func spokenPunctuationConvertsCodeAndContactPunctuation() {
         #expect(
             SpokenPunctuationFormatter.apply(

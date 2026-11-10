@@ -24,6 +24,9 @@ enum SpokenPunctuationFormatter {
         var requiresAtSignPunctuationApp = false
         var requiresEmailContext = false
         var requiresAdjacentDigitContext = false
+        /// Ordinary English words ("period", "dash", "quote") that are only
+        /// punctuation when not used as a noun.
+        var rejectsNounContext = false
     }
 
     private enum Token {
@@ -129,7 +132,13 @@ enum SpokenPunctuationFormatter {
             self.rules(
                 symbol: ".",
                 spacing: .rightAttached,
-                phrases: ["period", "full stop"]
+                phrases: ["period"],
+                rejectsNounContext: true
+            ) +
+            self.rules(
+                symbol: ".",
+                spacing: .rightAttached,
+                phrases: ["full stop"]
             ) +
             self.rules(
                 symbol: ".",
@@ -150,7 +159,8 @@ enum SpokenPunctuationFormatter {
             self.rules(
                 symbol: ":",
                 spacing: .rightAttached,
-                phrases: ["colon"]
+                phrases: ["colon"],
+                rejectsNounContext: true
             ) +
             self.rules(
                 symbol: ";",
@@ -176,12 +186,19 @@ enum SpokenPunctuationFormatter {
             self.rules(
                 symbol: "-",
                 spacing: .noSpaceAround,
-                phrases: ["hyphen"]
+                phrases: ["hyphen"],
+                rejectsNounContext: true
             ) +
             self.rules(
                 symbol: "-",
                 spacing: .spaceAround,
-                phrases: ["dash", "minus sign"]
+                phrases: ["dash"],
+                rejectsNounContext: true
+            ) +
+            self.rules(
+                symbol: "-",
+                spacing: .spaceAround,
+                phrases: ["minus sign"]
             ) +
             self.rules(
                 symbol: "—",
@@ -236,7 +253,13 @@ enum SpokenPunctuationFormatter {
             self.rules(
                 symbol: "\"",
                 spacing: .toggleDoubleQuote,
-                phrases: ["quote", "quotes", "quotation mark", "double quote"]
+                phrases: ["quote", "quotes"],
+                rejectsNounContext: true
+            ) +
+            self.rules(
+                symbol: "\"",
+                spacing: .toggleDoubleQuote,
+                phrases: ["quotation mark", "double quote"]
             ) +
             self.rules(
                 symbol: "\"",
@@ -377,7 +400,8 @@ enum SpokenPunctuationFormatter {
         requiresSlashPathContext: Bool = false,
         requiresAtSignPunctuationApp: Bool = false,
         requiresEmailContext: Bool = false,
-        requiresAdjacentDigitContext: Bool = false
+        requiresAdjacentDigitContext: Bool = false,
+        rejectsNounContext: Bool = false
     ) -> [PhraseRule] {
         phrases.compactMap { phrase in
             let words = phrase
@@ -394,7 +418,8 @@ enum SpokenPunctuationFormatter {
                 requiresSlashPathContext: requiresSlashPathContext,
                 requiresAtSignPunctuationApp: requiresAtSignPunctuationApp,
                 requiresEmailContext: requiresEmailContext,
-                requiresAdjacentDigitContext: requiresAdjacentDigitContext
+                requiresAdjacentDigitContext: requiresAdjacentDigitContext,
+                rejectsNounContext: rejectsNounContext
             )
         }
     }
@@ -462,6 +487,8 @@ enum SpokenPunctuationFormatter {
                 cursor += 1
             }
             if matched,
+               !rule.rejectsNounContext ||
+               !self.hasNounContext(in: tokens, startIndex: index, endIndex: cursor),
                !rule.requiresSymbolContext ||
                self.hasSymbolContext(in: tokens, startIndex: index, endIndex: cursor),
                !rule.requiresDotContext ||
@@ -479,6 +506,21 @@ enum SpokenPunctuationFormatter {
         }
 
         return nil
+    }
+
+    /// True when an ambiguous word reads as an ordinary noun: after an article,
+    /// possessive or common compound modifier ("the grace period", "a dash of
+    /// salt"), before "of", or when the transcript already ends the phrase with
+    /// a question mark ("what is the grace period?").
+    private static func hasNounContext(in tokens: [Token], startIndex: Int, endIndex: Int) -> Bool {
+        if let previousWord = self.significantToken(before: startIndex, in: tokens)?.normalizedWord,
+           self.nounContextPreviousWords.contains(previousWord)
+        {
+            return true
+        }
+        guard let next = self.significantToken(atOrAfter: endIndex, in: tokens) else { return false }
+        if next.normalizedWord == "of" { return true }
+        return next.text?.first == "?"
     }
 
     private static func hasSymbolContext(in tokens: [Token], startIndex: Int, endIndex: Int) -> Bool {
@@ -876,6 +918,13 @@ enum SpokenPunctuationFormatter {
     private static let dotPrefixWords: Set<String> = [
         "api", "app", "cdn", "docs", "file", "ftp", "http", "https", "localhost",
         "server", "staging", "v1", "v2", "v3", "web", "www",
+    ]
+
+    private static let nounContextPreviousWords: Set<String> = [
+        "a", "an", "the", "this", "that", "these", "those", "my", "your", "his", "her",
+        "its", "our", "their", "any", "each", "every", "some", "no", "another",
+        "in", "of", "per", "grace", "trial", "waiting", "cooling", "notice", "billing",
+        "probation", "time", "reporting", "sample", "short", "long",
     ]
 
     private static let dotRejectedPreviousWords: Set<String> = [
