@@ -15,6 +15,30 @@ struct HarnessTranscriptionTests {
         #expect(credentials.expiresAt == Date(timeIntervalSince1970: 1_800_000_000))
     }
 
+    @Test
+    func aHungKeychainReadIsCutOffInsteadOfBlockingForever() async {
+        let started = Date()
+        let output = await ClaudeCodeLogin.runCapturingOutput(
+            executable: "/bin/sleep",
+            arguments: ["30"],
+            timeout: 0.3
+        )
+
+        #expect(output == nil)
+        #expect(Date().timeIntervalSince(started) < 10)
+    }
+
+    @Test
+    func aFinishedKeychainReadReturnsItsOutput() async {
+        let output = await ClaudeCodeLogin.runCapturingOutput(
+            executable: "/bin/echo",
+            arguments: ["signed-in"],
+            timeout: 5
+        )
+
+        #expect(output.map { String(decoding: $0, as: UTF8.self) } == "signed-in\n")
+    }
+
     @Test(arguments: [
         #"{}"#,
         #"{"claudeAiOauth":{}}"#,

@@ -87,6 +87,7 @@ actor ClaudeCodeLogin {
     static let renewalWindow: TimeInterval = 4 * 60
     private static let minimumRenewalSpacing: TimeInterval = 120
     private static let renewalTimeout: TimeInterval = 120
+    private static let keychainReadTimeout: TimeInterval = 3
 
     private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "ClaudeCodeLogin")
     private var renewalTask: Task<Bool, Never>?
@@ -101,41 +102,73 @@ actor ClaudeCodeLogin {
 
     /// Reads Claude Code's saved sign-in through `/usr/bin/security`, the same
     /// tool Claude Code uses, so macOS does not ask VoiceInk for Keychain access.
-    func readCredentials() -> ClaudeCodeCredentials? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-        process.arguments = ["find-generic-password", "-s", Self.keychainService, "-w"]
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-
-        do {
-            try process.run()
-        } catch {
-            logger.error("Could not run security to read the Claude Code sign-in: \(error.localizedDescription, privacy: .public)")
-            return nil
-        }
-
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else { return nil }
+    /// The read runs off the actor and is cut off after a few seconds, so a
+    /// locked Keychain or an unanswered prompt cannot stall dictation start or
+    /// the renewal loop; a read that times out counts as not signed in.
+    func readCredentials() async -> ClaudeCodeCredentials? {
+        let logger = logger
+        guard let data = await Self.runCapturingOutput(
+            executable: "/usr/bin/security",
+            arguments: ["find-generic-password", "-s", Self.keychainService, "-w"],
+            timeout: Self.keychainReadTimeout,
+            logger: logger
+        ) else { return nil }
 
         let trimmed = Data(String(decoding: data, as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines).utf8)
         return ClaudeCodeCredentials.parse(trimmed)
     }
 
-    func state(now: Date = Date()) -> HarnessLoginState {
-        guard let credentials = readCredentials() else { return .notSignedIn }
+    /// Runs a command and returns its standard output, or nil when it cannot be
+    /// started, exits unsuccessfully, or is still running after `timeout`
+    /// seconds (in which case it is terminated).
+    nonisolated static func runCapturingOutput(
+        executable: String,
+        arguments: [String],
+        timeout: TimeInterval,
+        logger: Logger? = nil
+    ) async -> Data? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: executable)
+                process.arguments = arguments
+                let output = Pipe()
+                process.standardOutput = output
+                process.standardError = FileHandle.nullDevice
+                process.standardInput = FileHandle.nullDevice
+
+                do {
+                    try process.run()
+                } catch {
+                    logger?.error("Could not run \(executable, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    continuation.resume(returning: nil)
+                    return
+                }
+
+                let killer = DispatchWorkItem {
+                    if process.isRunning { process.terminate() }
+                }
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: killer)
+
+                let data = output.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                killer.cancel()
+                continuation.resume(returning: process.terminationStatus == 0 ? data : nil)
+            }
+        }
+    }
+
+    func state(now: Date = Date()) async -> HarnessLoginState {
+        guard let credentials = await readCredentials() else { return .notSignedIn }
         if credentials.isUsable(at: now) { return .signedIn }
         return isRenewing ? .renewing : .expired
     }
 
     /// Returns a usable access token for a dictation. Never waits for a renewal
     /// (which takes ~30 s); it starts one in the background and fails fast.
-    func accessTokenForDictation(now: Date = Date()) throws -> String {
-        guard let credentials = readCredentials() else {
+    func accessTokenForDictation(now: Date = Date()) async throws -> String {
+        guard let credentials = await readCredentials() else {
             throw HarnessCredentialError.claudeCodeNotSignedIn
         }
         if credentials.isUsable(at: now) {
@@ -152,7 +185,7 @@ actor ClaudeCodeLogin {
     /// Renews the sign-in when it is inside the renewal window and returns how
     /// long to wait before checking again.
     func maintain(now: Date = Date()) async -> TimeInterval {
-        guard let credentials = readCredentials() else { return 30 * 60 }
+        guard let credentials = await readCredentials() else { return 30 * 60 }
         guard let expiresAt = credentials.expiresAt else { return 60 * 60 }
 
         let remaining = expiresAt.timeIntervalSince(now)
@@ -183,7 +216,10 @@ actor ClaudeCodeLogin {
         let ranCleanly = await task.value
         renewalTask = nil
 
-        let renewed = ranCleanly && (readCredentials()?.isUsable(at: Date()) ?? false)
+        var renewed = false
+        if ranCleanly {
+            renewed = await readCredentials()?.isUsable(at: Date()) ?? false
+        }
         if renewed {
             logger.notice("Claude Code sign-in renewed")
         } else {
