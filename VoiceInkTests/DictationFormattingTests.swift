@@ -438,6 +438,22 @@ struct DictationFormattingTests {
         #expect(stripped.split(separator: " ").joined(separator: " ") == "The board is 5 mm. The field is 3 ha. hello.")
     }
 
+    @Test func savedFillerListsLoseLegacyUnitWordsOnceOnly() throws {
+        let suite = "FillerWordMigrationTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(FillerWordManager.savedWordsAfterLegacyCleanup(in: defaults, key: "FillerWords") == nil)
+
+        defaults.set(["uh", "mm", "Ha", "ah", "custom"], forKey: "FillerWords")
+        #expect(FillerWordManager.savedWordsAfterLegacyCleanup(in: defaults, key: "FillerWords") == ["uh", "custom"])
+        #expect(defaults.stringArray(forKey: "FillerWords") == ["uh", "custom"])
+
+        // A deliberate re-add after the cleanup is kept.
+        defaults.set(["uh", "mm"], forKey: "FillerWords")
+        #expect(FillerWordManager.savedWordsAfterLegacyCleanup(in: defaults, key: "FillerWords") == ["uh", "mm"])
+    }
+
     @Test func fillerWordRegexIsNilForAnEmptyList() {
         #expect(FillerWordManager.makeFillerWordsRegex(for: []) == nil)
     }

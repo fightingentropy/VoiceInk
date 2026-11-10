@@ -10,6 +10,9 @@ final class FillerWordManager: ObservableObject, @unchecked Sendable {
         "hmm", "hm", "mmm", "mh", "ehh"
     ]
 
+    private static let legacyCleanupKey = "FillerWordsLegacyDefaultsRemoved"
+    private static let legacyDefaultWords: Set<String> = ["mm", "ha", "ah"]
+
     private let fillerWordsKey = "FillerWords"
     private let removeFillerWordsKey = "RemoveFillerWords"
 
@@ -29,12 +32,23 @@ final class FillerWordManager: ObservableObject, @unchecked Sendable {
     }
 
     private init() {
-        if let saved = UserDefaults.standard.stringArray(forKey: fillerWordsKey) {
+        if let saved = Self.savedWordsAfterLegacyCleanup(in: .standard, key: fillerWordsKey) {
             self.fillerWords = saved
         } else {
             self.fillerWords = Self.defaultFillerWords
         }
         fillerWordsRegex = Self.makeFillerWordsRegex(for: fillerWords)
+    }
+
+    /// One-time cleanup: lists saved before "mm", "ha" and "ah" left the defaults still contain them.
+    /// Drops them once, then records that so a later deliberate re-add is kept.
+    static func savedWordsAfterLegacyCleanup(in defaults: UserDefaults, key: String) -> [String]? {
+        guard let saved = defaults.stringArray(forKey: key) else { return nil }
+        guard !defaults.bool(forKey: legacyCleanupKey) else { return saved }
+        let cleaned = saved.filter { !legacyDefaultWords.contains($0.lowercased()) }
+        defaults.set(cleaned, forKey: key)
+        defaults.set(true, forKey: legacyCleanupKey)
+        return cleaned
     }
 
     static func makeFillerWordsRegex(for words: [String]) -> NSRegularExpression? {
