@@ -966,11 +966,11 @@ enum SpokenPunctuationFormatter {
         "time", "notice", "short", "long", "her", "his", "its", "no", "any", "each", "some",
     ]
 
-    // Words that continue a clause after a noun ("the notice period is ...").
+    // Words that continue a clause after a noun ("notice period is ..."). Words
+    // that can also open the next sentence ("will you", "for tomorrow") are left
+    // out so a genuine "period" before them still converts.
     private static let continuationWords: Set<String> = [
-        "is", "was", "are", "were", "will", "would", "has", "have", "had", "can", "could",
-        "should", "must", "may", "might", "does", "did", "ends", "begins", "starts", "lasts",
-        "for",
+        "is", "was", "are", "were", "must", "may", "might", "ends", "begins", "starts", "lasts",
     ]
 
     private static let quoteRejectedPreviousWords: Set<String> = [

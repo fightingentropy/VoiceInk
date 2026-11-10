@@ -66,6 +66,14 @@ struct DictationFormattingTests {
         #expect(SpokenPunctuationFormatter.apply("we ran out of time period") == "we ran out of time.")
     }
 
+    @Test func spokenPunctuationConvertsBeforeSentenceStartingContinuationWords() {
+        #expect(SpokenPunctuationFormatter.apply("call her period for tomorrow") == "call her. for tomorrow")
+        #expect(
+            SpokenPunctuationFormatter.apply("keep it short period will you send it")
+                == "keep it short. will you send it"
+        )
+    }
+
     @Test func spokenQuoteConvertsBeforeOf() {
         #expect(
             SpokenPunctuationFormatter.apply("he said quote of course unquote") == "he said \"of course unquote"
