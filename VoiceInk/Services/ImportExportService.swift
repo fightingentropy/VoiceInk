@@ -44,13 +44,21 @@ final class ImportExportService {
         }
     }
 
+    /// Duplicate originals can exist (nothing enforces uniqueness), so keep the
+    /// first one rather than trapping.
+    nonisolated static func wordReplacementDictionary(from pairs: [(String, String)]) -> [String: String] {
+        Dictionary(pairs, uniquingKeysWith: { first, _ in first })
+    }
+
     @MainActor
     func exportSettings(hotkeyManager: HotkeyManager, mediaController: MediaController, playbackController: PlaybackController, soundManager: SoundManager, modelContext: ModelContext) {
         // Fetch word replacements from SwiftData
         var exportedWordReplacements: [String: String]? = nil
         let replacementsDescriptor = FetchDescriptor<WordReplacement>()
         if let replacements = try? modelContext.fetch(replacementsDescriptor), !replacements.isEmpty {
-            exportedWordReplacements = Dictionary(uniqueKeysWithValues: replacements.map { ($0.originalText, $0.replacementText) })
+            exportedWordReplacements = Self.wordReplacementDictionary(
+                from: replacements.map { ($0.originalText, $0.replacementText) }
+            )
         }
 
         let generalSettingsToExport = GeneralSettings(
