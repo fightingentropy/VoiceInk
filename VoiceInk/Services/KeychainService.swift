@@ -2,23 +2,66 @@ import Foundation
 import Security
 import os
 
-/// Securely stores and retrieves API keys using Keychain with iCloud sync.
-/// For local (unsigned) builds, uses UserDefaults instead since Keychain
-/// requires stable code signing to reliably persist data across rebuilds.
+/// Stores and retrieves API keys in the Keychain.
+///
+/// Signed builds use the data-protection keychain (iCloud-syncable). Local and
+/// open-source builds, and signed builds without a keychain-access-groups
+/// entitlement, use the user's file-based login keychain, because the
+/// data-protection keychain does not persist across unsigned rebuilds. Secrets
+/// are never written to UserDefaults. Older builds did; those entries are moved
+/// into the keychain once, and removed only after a verified read-back.
 final class KeychainService: @unchecked Sendable {
     static let shared = KeychainService()
 
-    private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "KeychainService")
-    private let service = "com.fightingentropy.VoiceInk"
-    private let defaults = UserDefaults.standard
-    private let localPrefix = "LocalKeychain_"
-    private static let shouldUseUserDefaultsFallback = determineStorageMode()
+    static let legacyDefaultsPrefix = "LocalKeychain_"
+    private static let serviceName = "com.fightingentropy.VoiceInk"
 
-    private init() {}
+    private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "KeychainService")
+    private let defaults: UserDefaults
+    private let legacyPrefix: String
+    private let fileStore: SecretStore
+    private let reportError: (String) -> Void
+
+    private let lock = NSLock()
+    private var store: SecretStore
+    private var usingFileKeychain: Bool
+    private var migrationAttempted = false
+
+    private convenience init() {
+        let fileBased = Self.shouldUseFileKeychain()
+        self.init(
+            store: SecItemSecretStore(service: Self.serviceName, useDataProtectionKeychain: !fileBased),
+            fileStore: SecItemSecretStore(service: Self.serviceName, useDataProtectionKeychain: false),
+            usingFileKeychain: fileBased,
+            defaults: .standard,
+            legacyPrefix: Self.legacyDefaultsPrefix,
+            reportError: { message in
+                Task { @MainActor in
+                    NotificationManager.shared.showNotification(title: message, type: .error, duration: 8.0)
+                }
+            }
+        )
+    }
+
+    init(
+        store: SecretStore,
+        fileStore: SecretStore,
+        usingFileKeychain: Bool,
+        defaults: UserDefaults,
+        legacyPrefix: String,
+        reportError: @escaping (String) -> Void
+    ) {
+        self.store = store
+        self.fileStore = fileStore
+        self.usingFileKeychain = usingFileKeychain
+        self.defaults = defaults
+        self.legacyPrefix = legacyPrefix
+        self.reportError = reportError
+    }
 
     // MARK: - Public API
 
-    /// Saves a string value to Keychain.
+    /// Saves a string value to the Keychain.
     @discardableResult
     func save(_ value: String, forKey key: String, syncable: Bool = true) -> Bool {
         guard let data = value.data(using: .utf8) else {
@@ -28,35 +71,31 @@ final class KeychainService: @unchecked Sendable {
         return save(data: data, forKey: key, syncable: syncable)
     }
 
-    /// Saves data to Keychain.
+    /// Saves data to the Keychain. On failure nothing is written elsewhere and
+    /// any previous value (including a not yet migrated UserDefaults copy) is
+    /// left as it was.
     @discardableResult
     func save(data: Data, forKey key: String, syncable: Bool = true) -> Bool {
-        if Self.shouldUseUserDefaultsFallback {
-            defaults.set(data, forKey: localPrefix + key)
-            return true
-        }
-
-        // First, try to delete any existing item to avoid duplicates
-        delete(forKey: key, syncable: syncable)
-
-        var query = baseQuery(forKey: key, syncable: syncable)
-        query[kSecValueData as String] = data
-
-        let status = SecItemAdd(query as CFDictionary, nil)
-
-        if status == errSecSuccess {
-            logger.info("Successfully saved keychain item for key: \(key, privacy: .public)")
-            return true
-        } else if status == errSecMissingEntitlement {
-            defaults.set(data, forKey: localPrefix + key)
-            return true
-        } else {
-            logger.error("Failed to save keychain item for key: \(key, privacy: .public), status: \(status, privacy: .public)")
+        ensureMigrated()
+        do {
+            try perform { store, sync in
+                try store.write(data, account: key, syncable: sync && syncable)
+                guard try store.read(account: key, syncable: sync && syncable) == data else {
+                    throw SecretStoreError(status: errSecInternalComponent)
+                }
+            }
+        } catch {
+            logger.error("Failed to save keychain item for key: \(key, privacy: .public), status: \((error as? SecretStoreError)?.status ?? -1, privacy: .public)")
+            reportError("Could not save the API key to the Keychain. Nothing was changed.")
             return false
         }
+        // The keychain now holds a verified copy; drop any plaintext leftover.
+        defaults.removeObject(forKey: legacyPrefix + key)
+        logger.info("Successfully saved keychain item for key: \(key, privacy: .public)")
+        return true
     }
 
-    /// Retrieves a string value from Keychain.
+    /// Retrieves a string value from the Keychain.
     func getString(forKey key: String, syncable: Bool = true) -> String? {
         guard let data = getData(forKey: key, syncable: syncable) else {
             return nil
@@ -64,100 +103,108 @@ final class KeychainService: @unchecked Sendable {
         return String(data: data, encoding: .utf8)
     }
 
-    /// Retrieves data from Keychain.
+    /// Retrieves data from the Keychain. If a legacy UserDefaults copy could not
+    /// be migrated yet, it is returned read-only so the key keeps working.
     func getData(forKey key: String, syncable: Bool = true) -> Data? {
-        if Self.shouldUseUserDefaultsFallback {
-            return defaults.data(forKey: localPrefix + key)
+        ensureMigrated()
+        do {
+            if let data = try perform({ store, sync in try store.read(account: key, syncable: sync && syncable) }) {
+                return data
+            }
+        } catch {
+            logger.error("Failed to retrieve keychain item for key: \(key, privacy: .public), status: \((error as? SecretStoreError)?.status ?? -1, privacy: .public)")
         }
-
-        var query = baseQuery(forKey: key, syncable: syncable)
-        query[kSecReturnData as String] = kCFBooleanTrue
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-
-        if status == errSecSuccess {
-            return result as? Data
-        } else if status == errSecMissingEntitlement {
-            return defaults.data(forKey: localPrefix + key)
-        } else if status != errSecItemNotFound {
-            logger.error("Failed to retrieve keychain item for key: \(key, privacy: .public), status: \(status, privacy: .public)")
-        }
-
-        return nil
+        return defaults.data(forKey: legacyPrefix + key)
     }
 
-    /// Deletes an item from Keychain.
+    /// Deletes an item from the Keychain (and any legacy UserDefaults copy).
     @discardableResult
     func delete(forKey key: String, syncable: Bool = true) -> Bool {
-        if Self.shouldUseUserDefaultsFallback {
-            defaults.removeObject(forKey: localPrefix + key)
-            return true
-        }
-
-        let query = baseQuery(forKey: key, syncable: syncable)
-        let status = SecItemDelete(query as CFDictionary)
-
-        if status == errSecSuccess || status == errSecItemNotFound {
-            if status == errSecSuccess {
-                logger.info("Successfully deleted keychain item for key: \(key, privacy: .public)")
-            }
-            return true
-        } else if status == errSecMissingEntitlement {
-            defaults.removeObject(forKey: localPrefix + key)
-            return true
-        } else {
-            logger.error("Failed to delete keychain item for key: \(key, privacy: .public), status: \(status, privacy: .public)")
+        ensureMigrated()
+        do {
+            try perform { store, sync in try store.delete(account: key, syncable: sync && syncable) }
+        } catch {
+            logger.error("Failed to delete keychain item for key: \(key, privacy: .public), status: \((error as? SecretStoreError)?.status ?? -1, privacy: .public)")
             return false
         }
+        defaults.removeObject(forKey: legacyPrefix + key)
+        return true
     }
 
-    /// Checks if a key exists in Keychain.
+    /// Checks if a key exists.
     func exists(forKey key: String, syncable: Bool = true) -> Bool {
-        if Self.shouldUseUserDefaultsFallback {
-            return defaults.data(forKey: localPrefix + key) != nil
+        getData(forKey: key, syncable: syncable) != nil
+    }
+
+    // MARK: - Migration
+
+    /// Moves legacy UserDefaults secrets into the active keychain, once per launch.
+    func ensureMigrated() {
+        lock.lock()
+        if migrationAttempted {
+            lock.unlock()
+            return
+        }
+        migrationAttempted = true
+        lock.unlock()
+
+        var migrator = LegacyDefaultsMigrator(defaults: defaults, prefix: legacyPrefix, store: currentStore().store)
+        migrator.syncable = !currentStore().fileBased
+        guard !migrator.pendingAccounts().isEmpty else { return }
+
+        var report = migrator.migrate()
+        if report.sawMissingEntitlement, !currentStore().fileBased {
+            useFileKeychain()
+            migrator = LegacyDefaultsMigrator(defaults: defaults, prefix: legacyPrefix, store: fileStore)
+            report = migrator.migrate()
         }
 
-        var query = baseQuery(forKey: key, syncable: syncable)
-        query[kSecReturnData as String] = kCFBooleanFalse
-
-        let status = SecItemCopyMatching(query as CFDictionary, nil)
-        if status == errSecMissingEntitlement {
-            return defaults.data(forKey: localPrefix + key) != nil
+        if !report.migrated.isEmpty {
+            logger.info("Moved \(report.migrated.count, privacy: .public) API key(s) from UserDefaults to the Keychain")
         }
-        return status == errSecSuccess
+        if !report.failed.isEmpty {
+            logger.error("Could not move \(report.failed.count, privacy: .public) API key(s) to the Keychain; they stay in UserDefaults for now")
+            reportError("Could not move saved API keys into the Keychain. They were left in place and will be retried next launch.")
+        }
     }
 
     // MARK: - Private Helpers
 
-    private static func determineStorageMode() -> Bool {
+    private func currentStore() -> (store: SecretStore, fileBased: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (store, usingFileKeychain)
+    }
+
+    private func useFileKeychain() {
+        lock.lock()
+        store = fileStore
+        usingFileKeychain = true
+        lock.unlock()
+    }
+
+    /// Runs an operation on the active store. A data-protection keychain that
+    /// reports a missing entitlement switches to the file keychain and retries.
+    private func perform<T>(_ operation: (SecretStore, Bool) throws -> T) throws -> T {
+        let current = currentStore()
+        do {
+            return try operation(current.store, !current.fileBased)
+        } catch let error as SecretStoreError where error.isMissingEntitlement && !current.fileBased {
+            useFileKeychain()
+            return try operation(fileStore, false)
+        }
+    }
+
+    private static func shouldUseFileKeychain() -> Bool {
         #if !LOCAL_BUILD && !OPEN_SOURCE_DISTRIBUTION
         guard let task = SecTaskCreateFromSelf(nil),
               let accessGroups = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) as? [String],
               !accessGroups.isEmpty else {
             return true
         }
-
         return false
         #else
         true
         #endif
-    }
-
-    /// Creates base Keychain query dictionary.
-    private func baseQuery(forKey key: String, syncable: Bool) -> [String: Any] {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key,
-            kSecUseDataProtectionKeychain as String: true
-        ]
-
-        if syncable {
-            query[kSecAttrSynchronizable as String] = kCFBooleanTrue
-        }
-
-        return query
     }
 }

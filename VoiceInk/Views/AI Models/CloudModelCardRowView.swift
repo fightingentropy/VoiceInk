@@ -243,7 +243,8 @@ struct CloudModelCardView: View {
     private func saveAPIKey() {
         guard !apiKey.isEmpty else { return }
 
-        APIKeyManager.shared.saveAPIKey(apiKey, forProvider: providerKey)
+        // On failure the keychain error is already shown; keep the card unsaved.
+        guard APIKeyManager.shared.saveAPIKey(apiKey, forProvider: providerKey) else { return }
         isKeySaved = true
         isConfiguredState = true
 

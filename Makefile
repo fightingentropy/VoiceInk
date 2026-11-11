@@ -51,6 +51,7 @@ test: prerequisites resolve-packages
 		-only-testing:VoiceInkTests/AccessibilityTrustWatcherTests \
 		-only-testing:VoiceInkTests/LocalCodesigningScriptTests \
 		-only-testing:VoiceInkTests/LocalTranscriptionHotPathTests \
+		-only-testing:VoiceInkTests/KeychainMigrationTests \
 		-only-testing:VoiceInkTests/MediaControllerTests \
 		-only-testing:VoiceInkTests/OpenAITranscriptionTests \
 		-only-testing:VoiceInkTests/RecorderDuckingTests \
