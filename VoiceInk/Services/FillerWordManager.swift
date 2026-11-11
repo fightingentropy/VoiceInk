@@ -13,12 +13,13 @@ final class FillerWordManager: ObservableObject, @unchecked Sendable {
     private static let legacyCleanupKey = "FillerWordsLegacyDefaultsRemoved"
     private static let legacyDefaultWords: Set<String> = ["mm", "ha", "ah"]
 
+    private let defaults: UserDefaults
     private let fillerWordsKey = "FillerWords"
     private let removeFillerWordsKey = "RemoveFillerWords"
 
     @Published var fillerWords: [String] {
         didSet {
-            UserDefaults.standard.set(fillerWords, forKey: fillerWordsKey)
+            defaults.set(fillerWords, forKey: fillerWordsKey)
             fillerWordsRegex = Self.makeFillerWordsRegex(for: fillerWords)
         }
     }
@@ -28,11 +29,12 @@ final class FillerWordManager: ObservableObject, @unchecked Sendable {
     private(set) var fillerWordsRegex: NSRegularExpression?
 
     var isEnabled: Bool {
-        UserDefaults.standard.bool(forKey: removeFillerWordsKey)
+        defaults.bool(forKey: removeFillerWordsKey)
     }
 
-    private init() {
-        if let saved = Self.savedWordsAfterLegacyCleanup(in: .standard, key: fillerWordsKey) {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let saved = Self.savedWordsAfterLegacyCleanup(in: defaults, key: fillerWordsKey) {
             self.fillerWords = saved
         } else {
             self.fillerWords = Self.defaultFillerWords

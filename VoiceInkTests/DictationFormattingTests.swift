@@ -465,6 +465,30 @@ struct DictationFormattingTests {
         #expect(FillerWordManager.savedWordsAfterLegacyCleanup(in: defaults, key: "FillerWords") == ["uh", "ah"])
     }
 
+    @Test func managerInitRunsTheLegacyCleanupAndSavesLaterChanges() throws {
+        let suite = "FillerWordManagerInitTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        defaults.set(["uh", "mm", "ah", "custom"], forKey: "FillerWords")
+        let manager = FillerWordManager(defaults: defaults)
+        #expect(manager.fillerWords == ["uh", "custom"])
+        #expect(manager.fillerWordsRegex != nil)
+
+        // The save path writes to the injected defaults, and a relaunch keeps a deliberate re-add.
+        #expect(manager.addWord("ah"))
+        #expect(defaults.stringArray(forKey: "FillerWords") == ["uh", "custom", "ah"])
+        #expect(FillerWordManager(defaults: defaults).fillerWords == ["uh", "custom", "ah"])
+    }
+
+    @Test func managerInitUsesDefaultsWhenNothingIsSaved() throws {
+        let suite = "FillerWordManagerInitTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(FillerWordManager(defaults: defaults).fillerWords == FillerWordManager.defaultFillerWords)
+    }
+
     @Test func fillerWordRegexIsNilForAnEmptyList() {
         #expect(FillerWordManager.makeFillerWordsRegex(for: []) == nil)
     }
