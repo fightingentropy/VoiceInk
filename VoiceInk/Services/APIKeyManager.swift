@@ -79,8 +79,10 @@ final class APIKeyManager: @unchecked Sendable {
             keychainKeys += customModels.map { "customModel_\($0.id.uuidString)_APIKey" }
         }
 
+        // Best-effort background cleanup; a failure here is retried next launch
+        // and is not worth an error toast.
         for key in keychainKeys {
-            keychain.delete(forKey: key)
+            keychain.delete(forKey: key, reportFailure: false)
         }
         for key in Self.retiredUserDefaultsKeys {
             userDefaults.removeObject(forKey: key)

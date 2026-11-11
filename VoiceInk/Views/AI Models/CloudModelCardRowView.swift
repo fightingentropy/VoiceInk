@@ -254,7 +254,9 @@ struct CloudModelCardView: View {
     }
     
     private func clearAPIKey() {
-        APIKeyManager.shared.deleteAPIKey(forProvider: providerKey)
+        // On failure the keychain error is already shown and the key is still
+        // in use; keep the card showing it as saved.
+        guard APIKeyManager.shared.deleteAPIKey(forProvider: providerKey) else { return }
         apiKey = ""
         isKeySaved = false
         isConfiguredState = false

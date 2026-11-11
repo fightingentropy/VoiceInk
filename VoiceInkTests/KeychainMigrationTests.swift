@@ -9,6 +9,7 @@ private final class FakeSecretStore: SecretStore {
     var failWrites: OSStatus?
     var failReads: OSStatus?
     var corruptReadBack = false
+    var failDeletes: OSStatus?
 
     func read(account: String, syncable: Bool) throws -> Data? {
         if let failReads { throw SecretStoreError(status: failReads) }
@@ -22,6 +23,7 @@ private final class FakeSecretStore: SecretStore {
     }
 
     func delete(account: String, syncable: Bool) throws {
+        if let failDeletes { throw SecretStoreError(status: failDeletes) }
         items[account] = nil
     }
 }
@@ -141,6 +143,28 @@ struct KeychainMigrationTests {
 
         // Next launch: nothing left to migrate, no further message.
         #expect(launch().getString(forKey: "openAIAPIKey") == "newer")
+        #expect(errors.count == 1)
+    }
+
+    @Test
+    func failedDeleteReturnsFalseReportsErrorAndKeepsKey() {
+        let (defaults, cleanup) = makeDefaults()
+        defer { cleanup() }
+        let store = FakeSecretStore()
+        var errors: [String] = []
+        let service = KeychainService(
+            store: store, fileStore: store, usingFileKeychain: true,
+            defaults: defaults, legacyPrefix: prefix, reportError: { errors.append($0) }
+        )
+        #expect(service.save("sk-key", forKey: "openAIAPIKey"))
+
+        store.failDeletes = errSecInteractionNotAllowed
+        #expect(service.delete(forKey: "openAIAPIKey") == false)
+        #expect(errors.count == 1)
+        #expect(service.getString(forKey: "openAIAPIKey") == "sk-key")
+
+        // Background cleanup of retired keys stays quiet.
+        #expect(service.delete(forKey: "cartesiaAPIKey", reportFailure: false) == false)
         #expect(errors.count == 1)
     }
 

@@ -121,9 +121,11 @@ final class KeychainService: @unchecked Sendable {
         return defaults.data(forKey: legacyPrefix + key)
     }
 
-    /// Deletes an item from the Keychain (and any backup or legacy UserDefaults copy).
+    /// Deletes an item from the Keychain (and any backup or legacy UserDefaults
+    /// copy). On failure nothing is removed and, unless `reportFailure` is
+    /// false, an error is shown.
     @discardableResult
-    func delete(forKey key: String, syncable: Bool = true) -> Bool {
+    func delete(forKey key: String, syncable: Bool = true, reportFailure: Bool = true) -> Bool {
         ensureMigrated()
         do {
             try perform { store, sync in
@@ -132,6 +134,9 @@ final class KeychainService: @unchecked Sendable {
             }
         } catch {
             logger.error("Failed to delete keychain item for key: \(key, privacy: .public), status: \((error as? SecretStoreError)?.status ?? -1, privacy: .public)")
+            if reportFailure {
+                reportError("Could not remove the API key from the Keychain. It is still saved.")
+            }
             return false
         }
         defaults.removeObject(forKey: legacyPrefix + key)
