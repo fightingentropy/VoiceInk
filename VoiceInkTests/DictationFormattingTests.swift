@@ -443,8 +443,6 @@ struct DictationFormattingTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        #expect(FillerWordManager.savedWordsAfterLegacyCleanup(in: defaults, key: "FillerWords") == nil)
-
         defaults.set(["uh", "mm", "Ha", "ah", "custom"], forKey: "FillerWords")
         #expect(FillerWordManager.savedWordsAfterLegacyCleanup(in: defaults, key: "FillerWords") == ["uh", "custom"])
         #expect(defaults.stringArray(forKey: "FillerWords") == ["uh", "custom"])
@@ -452,6 +450,19 @@ struct DictationFormattingTests {
         // A deliberate re-add after the cleanup is kept.
         defaults.set(["uh", "mm"], forKey: "FillerWords")
         #expect(FillerWordManager.savedWordsAfterLegacyCleanup(in: defaults, key: "FillerWords") == ["uh", "mm"])
+    }
+
+    @Test func wordsAddedBeforeAnyCleanupRunIsKeptOnNextLaunch() throws {
+        let suite = "FillerWordMigrationTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        // First launch with no saved list.
+        #expect(FillerWordManager.savedWordsAfterLegacyCleanup(in: defaults, key: "FillerWords") == nil)
+
+        // The user deliberately adds "ah" and the list is saved; the next launch keeps it.
+        defaults.set(["uh", "ah"], forKey: "FillerWords")
+        #expect(FillerWordManager.savedWordsAfterLegacyCleanup(in: defaults, key: "FillerWords") == ["uh", "ah"])
     }
 
     @Test func fillerWordRegexIsNilForAnEmptyList() {

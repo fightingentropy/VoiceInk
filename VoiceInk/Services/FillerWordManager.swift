@@ -43,11 +43,12 @@ final class FillerWordManager: ObservableObject, @unchecked Sendable {
     /// One-time cleanup: lists saved before "mm", "ha" and "ah" left the defaults still contain them.
     /// Drops them once, then records that so a later deliberate re-add is kept.
     static func savedWordsAfterLegacyCleanup(in defaults: UserDefaults, key: String) -> [String]? {
+        guard !defaults.bool(forKey: legacyCleanupKey) else { return defaults.stringArray(forKey: key) }
+        // Record the check even when no list is saved yet, so words added later are never mistaken for legacy defaults.
+        defaults.set(true, forKey: legacyCleanupKey)
         guard let saved = defaults.stringArray(forKey: key) else { return nil }
-        guard !defaults.bool(forKey: legacyCleanupKey) else { return saved }
         let cleaned = saved.filter { !legacyDefaultWords.contains($0.lowercased()) }
         defaults.set(cleaned, forKey: key)
-        defaults.set(true, forKey: legacyCleanupKey)
         return cleaned
     }
 
