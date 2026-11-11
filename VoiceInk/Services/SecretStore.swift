@@ -82,6 +82,31 @@ final class SecItemSecretStore: SecretStore {
     }
 }
 
+/// Process-local store with no persistence. Used when the app is only hosting
+/// tests, so nothing reaches the user's real keychain.
+final class InMemorySecretStore: SecretStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String: Data] = [:]
+
+    func read(account: String, syncable: Bool) throws -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return items[account]
+    }
+
+    func write(_ data: Data, account: String, syncable: Bool) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        items[account] = data
+    }
+
+    func delete(account: String, syncable: Bool) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        items[account] = nil
+    }
+}
+
 /// Moves secrets that older builds wrote to UserDefaults into a `SecretStore`.
 struct LegacyDefaultsMigrator {
     struct Report: Equatable {

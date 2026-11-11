@@ -386,6 +386,24 @@ struct KeychainMigrationTests {
     }
 
     @Test
+    func sharedInstanceIsIsolatedWhileHostingTests() throws {
+        #expect(KeychainService.isHostingTests(environment: ["XCTestConfigurationFilePath": "/tmp/x"], xcTestLoaded: false))
+        #expect(KeychainService.isHostingTests(environment: [:], xcTestLoaded: true))
+        #expect(!KeychainService.isHostingTests(environment: [:], xcTestLoaded: false))
+
+        // This process is a test host: the shared instance must not be the
+        // real keychain on UserDefaults.standard. Stop here if it is, before
+        // anything below could touch real data.
+        try #require(KeychainService.isHostingTests())
+        try #require(KeychainService.shared.isIsolatedForTests)
+        let account = "isolation.check.\(UUID().uuidString)"
+        #expect(KeychainService.shared.save("value", forKey: account))
+        #expect(KeychainService.shared.getString(forKey: account) == "value")
+        #expect(UserDefaults.standard.object(forKey: KeychainService.legacyDefaultsPrefix + account) == nil)
+        #expect(KeychainService.shared.delete(forKey: account))
+    }
+
+    @Test
     func realFileKeychainRoundTripUsesIsolatedService() throws {
         let service = "com.fightingentropy.VoiceInk.tests.\(UUID().uuidString)"
         let store = SecItemSecretStore(service: service, useDataProtectionKeychain: false)

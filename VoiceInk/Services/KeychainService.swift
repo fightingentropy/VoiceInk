@@ -11,9 +11,41 @@ import os
 /// are never written to UserDefaults. Older builds did; those entries are moved
 /// into the keychain once, and removed only after a verified read-back.
 final class KeychainService: @unchecked Sendable {
-    static let shared = KeychainService()
+    /// When the app is only hosting tests (`make test` runs them inside the
+    /// unsigned VoiceInk.app, which shares the real bundle id), the shared
+    /// instance uses an in-memory store and an empty throwaway defaults suite,
+    /// so app startup never migrates or deletes the user's real keys.
+    static let shared: KeychainService = isHostingTests() ? isolatedForTests() : KeychainService()
 
     static let legacyDefaultsPrefix = "LocalKeychain_"
+
+    /// True for the shared instance created while hosting tests.
+    private(set) var isIsolatedForTests = false
+
+    static func isHostingTests(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        xcTestLoaded: Bool = NSClassFromString("XCTestCase") != nil
+    ) -> Bool {
+        environment["XCTestConfigurationFilePath"] != nil || xcTestLoaded
+    }
+
+    private static func isolatedForTests() -> KeychainService {
+        // Never written to (secrets are not stored in UserDefaults), so no
+        // preferences file is created. The name is unique and never the app's
+        // bundle id or the global domain, so the initialiser cannot fail.
+        let suite = "com.fightingentropy.VoiceInk.tests.keychain.\(UUID().uuidString)"
+        let store = InMemorySecretStore()
+        let service = KeychainService(
+            store: store,
+            fileStore: store,
+            usingFileKeychain: true,
+            defaults: UserDefaults(suiteName: suite)!,
+            legacyPrefix: legacyDefaultsPrefix,
+            reportError: { _ in }
+        )
+        service.isIsolatedForTests = true
+        return service
+    }
     private static let serviceName = "com.fightingentropy.VoiceInk"
 
     private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "KeychainService")
