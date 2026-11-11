@@ -130,12 +130,82 @@ struct KeychainMigrationTests {
             defaults: defaults, legacyPrefix: prefix, reportError: { errors.append($0) }
         )
 
+        // The migration runs first and reports its own failure; the save must
+        // add a separate error of its own on top of that.
+        service.ensureMigrated()
+        let errorsAfterMigration = errors.count
+
         #expect(service.save("sk-new", forKey: "openAIAPIKey") == false)
 
         // Not silently stored in UserDefaults, old value untouched and still readable.
         #expect(defaults.data(forKey: prefix + "openAIAPIKey") == Data("old-key".utf8))
         #expect(service.getString(forKey: "openAIAPIKey") == "old-key")
-        #expect(!errors.isEmpty)
+        #expect(errors.count == errorsAfterMigration + 1)
+        #expect(errors.last?.contains("Could not save the API key") == true)
+    }
+
+    @Test
+    func failedSaveWithoutLegacyEntriesStillReportsError() {
+        let (defaults, cleanup) = makeDefaults()
+        defer { cleanup() }
+        let store = FakeSecretStore()
+        store.failWrites = errSecAuthFailed
+        var errors: [String] = []
+        let service = KeychainService(
+            store: store, fileStore: store, usingFileKeychain: true,
+            defaults: defaults, legacyPrefix: prefix, reportError: { errors.append($0) }
+        )
+
+        #expect(service.save("sk-new", forKey: "openAIAPIKey") == false)
+        #expect(errors.count == 1)
+        #expect(store.items.isEmpty)
+        #expect(defaults.dictionaryRepresentation().keys.allSatisfy { !$0.hasPrefix(prefix) })
+    }
+
+    @Test
+    func serviceMigratesLegacyKeysOnFirstAccess() {
+        let (defaults, cleanup) = makeDefaults()
+        defer { cleanup() }
+        let store = FakeSecretStore()
+        defaults.set(Data("sk-openai".utf8), forKey: prefix + "openAIAPIKey")
+        defaults.set(Data("xai-key".utf8), forKey: prefix + "xAIAPIKey")
+        var errors: [String] = []
+        let service = KeychainService(
+            store: store, fileStore: store, usingFileKeychain: true,
+            defaults: defaults, legacyPrefix: prefix, reportError: { errors.append($0) }
+        )
+
+        #expect(service.getString(forKey: "openAIAPIKey") == "sk-openai")
+        #expect(store.items["openAIAPIKey"] == Data("sk-openai".utf8))
+        #expect(store.items["xAIAPIKey"] == Data("xai-key".utf8))
+        #expect(defaults.dictionaryRepresentation().keys.allSatisfy { !$0.hasPrefix(prefix) })
+        #expect(service.getString(forKey: "xAIAPIKey") == "xai-key")
+        #expect(errors.isEmpty)
+    }
+
+    @Test
+    func missingEntitlementDuringMigrationRerunsItAgainstFileKeychain() {
+        let (defaults, cleanup) = makeDefaults()
+        defer { cleanup() }
+        let dataProtection = FakeSecretStore()
+        dataProtection.failWrites = errSecMissingEntitlement
+        dataProtection.failReads = errSecMissingEntitlement
+        let file = FakeSecretStore()
+        defaults.set(Data("sk-openai".utf8), forKey: prefix + "openAIAPIKey")
+        var errors: [String] = []
+        let service = KeychainService(
+            store: dataProtection, fileStore: file, usingFileKeychain: false,
+            defaults: defaults, legacyPrefix: prefix, reportError: { errors.append($0) }
+        )
+
+        service.ensureMigrated()
+
+        #expect(file.items["openAIAPIKey"] == Data("sk-openai".utf8))
+        #expect(dataProtection.items.isEmpty)
+        #expect(defaults.object(forKey: prefix + "openAIAPIKey") == nil)
+        #expect(errors.isEmpty)
+        // Later reads go straight to the file keychain.
+        #expect(service.getString(forKey: "openAIAPIKey") == "sk-openai")
     }
 
     @Test
