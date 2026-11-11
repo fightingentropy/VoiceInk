@@ -85,7 +85,7 @@ struct KeychainMigrationTests {
     }
 
     @Test
-    func existingDifferentKeychainValueIsNotOverwrittenOrDeleted() {
+    func existingDifferentKeychainValueIsNotOverwrittenAndPlaintextMovesToBackup() {
         let (defaults, cleanup) = makeDefaults()
         defer { cleanup() }
         let store = FakeSecretStore()
@@ -94,9 +94,74 @@ struct KeychainMigrationTests {
 
         let report = LegacyDefaultsMigrator(defaults: defaults, prefix: prefix, store: store).migrate()
 
+        #expect(report.failed.isEmpty)
+        #expect(report.keptAsBackup == ["openAIAPIKey"])
+        #expect(store.items["openAIAPIKey"] == Data("newer".utf8))
+        #expect(store.items[LegacyDefaultsMigrator.backupAccount(for: "openAIAPIKey")] == Data("older".utf8))
+        #expect(defaults.object(forKey: prefix + "openAIAPIKey") == nil)
+    }
+
+    @Test
+    func conflictingCopyStaysInUserDefaultsWhenBackupSlotHoldsAnotherValue() {
+        let (defaults, cleanup) = makeDefaults()
+        defer { cleanup() }
+        let store = FakeSecretStore()
+        let backup = LegacyDefaultsMigrator.backupAccount(for: "openAIAPIKey")
+        store.items["openAIAPIKey"] = Data("newer".utf8)
+        store.items[backup] = Data("first-backup".utf8)
+        defaults.set(Data("older".utf8), forKey: prefix + "openAIAPIKey")
+
+        let report = LegacyDefaultsMigrator(defaults: defaults, prefix: prefix, store: store).migrate()
+
         #expect(report.failed["openAIAPIKey"] != nil)
         #expect(store.items["openAIAPIKey"] == Data("newer".utf8))
+        #expect(store.items[backup] == Data("first-backup".utf8))
         #expect(defaults.data(forKey: prefix + "openAIAPIKey") == Data("older".utf8))
+    }
+
+    @Test
+    func conflictingCopyIsReportedOnceAndNotRetriedNextLaunch() {
+        let (defaults, cleanup) = makeDefaults()
+        defer { cleanup() }
+        let store = FakeSecretStore()
+        store.items["openAIAPIKey"] = Data("newer".utf8)
+        defaults.set(Data("older".utf8), forKey: prefix + "openAIAPIKey")
+        var errors: [String] = []
+        func launch() -> KeychainService {
+            KeychainService(
+                store: store, fileStore: store, usingFileKeychain: true,
+                defaults: defaults, legacyPrefix: prefix, reportError: { errors.append($0) }
+            )
+        }
+
+        #expect(launch().getString(forKey: "openAIAPIKey") == "newer")
+        #expect(errors.count == 1)
+        #expect(errors.first?.contains("retried") == false)
+        #expect(defaults.dictionaryRepresentation().keys.allSatisfy { !$0.hasPrefix(prefix) })
+
+        // Next launch: nothing left to migrate, no further message.
+        #expect(launch().getString(forKey: "openAIAPIKey") == "newer")
+        #expect(errors.count == 1)
+    }
+
+    @Test
+    func saveAndDeleteRemoveTheConflictBackup() {
+        let (defaults, cleanup) = makeDefaults()
+        defer { cleanup() }
+        let store = FakeSecretStore()
+        let backup = LegacyDefaultsMigrator.backupAccount(for: "openAIAPIKey")
+        let service = KeychainService(
+            store: store, fileStore: store, usingFileKeychain: true,
+            defaults: defaults, legacyPrefix: prefix, reportError: { _ in }
+        )
+
+        store.items[backup] = Data("older".utf8)
+        #expect(service.save("sk-new", forKey: "openAIAPIKey"))
+        #expect(store.items[backup] == nil)
+
+        store.items[backup] = Data("older".utf8)
+        #expect(service.delete(forKey: "openAIAPIKey"))
+        #expect(store.items.isEmpty)
     }
 
     @Test

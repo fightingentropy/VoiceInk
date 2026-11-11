@@ -89,8 +89,12 @@ final class KeychainService: @unchecked Sendable {
             reportError("Could not save the API key to the Keychain. Nothing was changed.")
             return false
         }
-        // The keychain now holds a verified copy; drop any plaintext leftover.
+        // The keychain now holds a verified copy; drop any plaintext leftover
+        // and any backup of an older copy that conflicted with it.
         defaults.removeObject(forKey: legacyPrefix + key)
+        _ = try? perform { store, _ in
+            try store.delete(account: LegacyDefaultsMigrator.backupAccount(for: key), syncable: false)
+        }
         logger.info("Successfully saved keychain item for key: \(key, privacy: .public)")
         return true
     }
@@ -117,12 +121,15 @@ final class KeychainService: @unchecked Sendable {
         return defaults.data(forKey: legacyPrefix + key)
     }
 
-    /// Deletes an item from the Keychain (and any legacy UserDefaults copy).
+    /// Deletes an item from the Keychain (and any backup or legacy UserDefaults copy).
     @discardableResult
     func delete(forKey key: String, syncable: Bool = true) -> Bool {
         ensureMigrated()
         do {
-            try perform { store, sync in try store.delete(account: key, syncable: sync && syncable) }
+            try perform { store, sync in
+                try store.delete(account: key, syncable: sync && syncable)
+                try store.delete(account: LegacyDefaultsMigrator.backupAccount(for: key), syncable: false)
+            }
         } catch {
             logger.error("Failed to delete keychain item for key: \(key, privacy: .public), status: \((error as? SecretStoreError)?.status ?? -1, privacy: .public)")
             return false
@@ -161,6 +168,10 @@ final class KeychainService: @unchecked Sendable {
 
         if !report.migrated.isEmpty {
             logger.info("Moved \(report.migrated.count, privacy: .public) API key(s) from UserDefaults to the Keychain")
+        }
+        if !report.keptAsBackup.isEmpty {
+            logger.notice("Moved \(report.keptAsBackup.count, privacy: .public) conflicting API key copy(ies) from UserDefaults to a Keychain backup")
+            reportError("An older saved API key did not match the one in the Keychain. The Keychain key is still used and the other copy was moved into the Keychain. If the key does not work, enter it again.")
         }
         if !report.failed.isEmpty {
             logger.error("Could not move \(report.failed.count, privacy: .public) API key(s) to the Keychain; they stay in UserDefaults for now")

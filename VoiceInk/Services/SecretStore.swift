@@ -86,9 +86,20 @@ final class SecItemSecretStore: SecretStore {
 struct LegacyDefaultsMigrator {
     struct Report: Equatable {
         var migrated: [String] = []
+        /// Accounts whose UserDefaults copy differed from the value already in
+        /// the store. The store's value stays in use; the other copy was saved
+        /// in the store under `backupAccount(for:)`, read back, and only then
+        /// removed from UserDefaults.
+        var keptAsBackup: [String] = []
         /// Accounts left untouched in UserDefaults, with the reason.
         var failed: [String: String] = [:]
         var sawMissingEntitlement = false
+    }
+
+    /// Store account that holds a UserDefaults copy which conflicted with the
+    /// store's own value. Never synchronizable.
+    static func backupAccount(for account: String) -> String {
+        account + ".fromUserDefaults"
     }
 
     let defaults: UserDefaults
@@ -113,7 +124,20 @@ struct LegacyDefaultsMigrator {
             guard let data = defaults.data(forKey: defaultsKey) else { continue }
             do {
                 if let existing = try store.read(account: account, syncable: syncable), existing != data {
-                    report.failed[account] = "keychain already holds a different value"
+                    // Neither value is overwritten: keep the store's value in
+                    // use and move the plaintext copy into the store beside it.
+                    let backup = Self.backupAccount(for: account)
+                    if let previous = try store.read(account: backup, syncable: false), previous != data {
+                        report.failed[account] = "keychain already holds a different value and a different backup"
+                        continue
+                    }
+                    try store.write(data, account: backup, syncable: false)
+                    guard try store.read(account: backup, syncable: false) == data else {
+                        report.failed[account] = "keychain backup read-back did not match"
+                        continue
+                    }
+                    defaults.removeObject(forKey: defaultsKey)
+                    report.keptAsBackup.append(account)
                     continue
                 }
                 try store.write(data, account: account, syncable: syncable)
