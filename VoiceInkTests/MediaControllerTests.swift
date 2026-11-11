@@ -71,4 +71,21 @@ struct RecorderDuckingTests {
         await task.value
         #expect(log.events == ["pause", "mute"])
     }
+
+    @Test
+    func resumeAfterOwnPauseIsNotBlockedByStaleStateButYieldsToTheUser() {
+        let id = "com.example.player"
+        // Pause not yet reported back: stale "playing" state must not block the resume.
+        #expect(PlaybackController.shouldResumeAfterOwnPause(
+            reportedSincePause: false, currentBundleId: id, currentIsPlaying: true, pausedBundleId: id))
+        // Reported paused: resume.
+        #expect(PlaybackController.shouldResumeAfterOwnPause(
+            reportedSincePause: true, currentBundleId: id, currentIsPlaying: false, pausedBundleId: id))
+        // Reported playing after our pause: the user resumed it, leave it alone.
+        #expect(!PlaybackController.shouldResumeAfterOwnPause(
+            reportedSincePause: true, currentBundleId: id, currentIsPlaying: true, pausedBundleId: id))
+        // Another app took over.
+        #expect(!PlaybackController.shouldResumeAfterOwnPause(
+            reportedSincePause: true, currentBundleId: "other", currentIsPlaying: false, pausedBundleId: id))
+    }
 }

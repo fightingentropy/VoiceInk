@@ -12,6 +12,9 @@ class PlaybackController: ObservableObject {
     private var lastKnownTrackInfo: TrackInfo?
     private var originalMediaAppBundleId: String?
     private var resumeTask: Task<Void, Never>?
+    /// True once the media-remote listener has reported after this app sent its pause.
+    /// Until then the last known state is stale and says nothing about the user.
+    private var trackInfoReceivedSincePause = false
 
     @Published var isPauseMediaEnabled: Bool = UserDefaults.standard.bool(forKey: "isPauseMediaEnabled") {
         didSet {
@@ -39,6 +42,7 @@ class PlaybackController: ObservableObject {
         mediaController.onTrackInfoReceived = { [weak self] trackInfo in
             self?.isMediaPlaying = trackInfo.payload.isPlaying ?? false
             self?.lastKnownTrackInfo = trackInfo
+            self?.trackInfoReceivedSincePause = true
         }
         
         mediaController.onListenerTerminated = { }
@@ -75,7 +79,22 @@ class PlaybackController: ObservableObject {
 
         try? await Task.sleep(nanoseconds: 50_000_000)
 
+        trackInfoReceivedSincePause = false
         mediaController.pause()
+    }
+
+    /// Whether to send the resume key after this app paused the media. A report
+    /// that the media is still playing only blocks the resume once the listener has
+    /// reported since our pause; before that, the state is stale (a very short
+    /// recording can end before the pause is reported), so the resume goes ahead.
+    nonisolated static func shouldResumeAfterOwnPause(
+        reportedSincePause: Bool,
+        currentBundleId: String?,
+        currentIsPlaying: Bool?,
+        pausedBundleId: String
+    ) -> Bool {
+        guard reportedSincePause else { return true }
+        return currentBundleId == pausedBundleId && currentIsPlaying == false
     }
 
     func resumeMedia() async {
@@ -98,19 +117,20 @@ class PlaybackController: ObservableObject {
             return
         }
 
-        guard let currentTrackInfo = lastKnownTrackInfo,
-              let currentBundleId = currentTrackInfo.payload.bundleIdentifier,
-              currentBundleId == bundleId,
-              currentTrackInfo.payload.isPlaying == false else {
-            return
-        }
-
-        let task = Task {
+        let task = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
 
             if Task.isCancelled {
                 return
             }
+
+            // Decided after the delay so the listener has had time to report our pause.
+            guard Self.shouldResumeAfterOwnPause(
+                reportedSincePause: trackInfoReceivedSincePause,
+                currentBundleId: lastKnownTrackInfo?.payload.bundleIdentifier,
+                currentIsPlaying: lastKnownTrackInfo?.payload.isPlaying,
+                pausedBundleId: bundleId
+            ) else { return }
 
             Self.sendMediaPlayPauseKey()
         }
@@ -134,9 +154,12 @@ class PlaybackController: ObservableObject {
               wasPlayingWhenRecordingStarted,
               let bundleId = originalMediaAppBundleId,
               isAppStillRunning(bundleId: bundleId),
-              let currentTrackInfo = lastKnownTrackInfo,
-              currentTrackInfo.payload.bundleIdentifier == bundleId,
-              currentTrackInfo.payload.isPlaying == false else {
+              Self.shouldResumeAfterOwnPause(
+                reportedSincePause: trackInfoReceivedSincePause,
+                currentBundleId: lastKnownTrackInfo?.payload.bundleIdentifier,
+                currentIsPlaying: lastKnownTrackInfo?.payload.isPlaying,
+                pausedBundleId: bundleId
+              ) else {
             return
         }
 
