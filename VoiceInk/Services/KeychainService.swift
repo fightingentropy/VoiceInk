@@ -72,21 +72,30 @@ final class KeychainService: @unchecked Sendable {
     }
 
     /// Saves data to the Keychain. On failure nothing is written elsewhere and
-    /// any previous value (including a not yet migrated UserDefaults copy) is
-    /// left as it was.
+    /// any not yet migrated UserDefaults copy is left as it was. If the write
+    /// failed, the previous Keychain value is untouched too; if only the
+    /// read-back failed, the Keychain may already hold the new value and the
+    /// error says so.
     @discardableResult
     func save(data: Data, forKey key: String, syncable: Bool = true) -> Bool {
         ensureMigrated()
+        var wrote = false
         do {
             try perform { store, sync in
+                wrote = false
                 try store.write(data, account: key, syncable: sync && syncable)
+                wrote = true
                 guard try store.read(account: key, syncable: sync && syncable) == data else {
                     throw SecretStoreError(status: errSecInternalComponent)
                 }
             }
         } catch {
-            logger.error("Failed to save keychain item for key: \(key, privacy: .public), status: \((error as? SecretStoreError)?.status ?? -1, privacy: .public)")
-            reportError("Could not save the API key to the Keychain. Nothing was changed.")
+            logger.error("Failed to save keychain item for key: \(key, privacy: .public), wrote: \(wrote, privacy: .public), status: \((error as? SecretStoreError)?.status ?? -1, privacy: .public)")
+            if wrote {
+                reportError("The API key was written to the Keychain but could not be read back to confirm it. Check the key and save it again.")
+            } else {
+                reportError("Could not save the API key to the Keychain. Nothing was changed.")
+            }
             return false
         }
         // The keychain now holds a verified copy; drop any plaintext leftover

@@ -8,18 +8,24 @@ private final class FakeSecretStore: SecretStore {
     var items: [String: Data] = [:]
     var failWrites: OSStatus?
     var failReads: OSStatus?
+    /// Once set, every read after the next successful write returns garbage.
     var corruptReadBack = false
     var failDeletes: OSStatus?
+    /// Once set, every read after the next successful write throws this.
+    var failReadsAfterWrite: OSStatus?
+    private var wroteOnce = false
 
     func read(account: String, syncable: Bool) throws -> Data? {
         if let failReads { throw SecretStoreError(status: failReads) }
-        if corruptReadBack { return Data("wrong".utf8) }
+        if wroteOnce, let failReadsAfterWrite { throw SecretStoreError(status: failReadsAfterWrite) }
+        if wroteOnce, corruptReadBack { return Data("wrong".utf8) }
         return items[account]
     }
 
     func write(_ data: Data, account: String, syncable: Bool) throws {
         if let failWrites { throw SecretStoreError(status: failWrites) }
         items[account] = data
+        wroteOnce = true
     }
 
     func delete(account: String, syncable: Bool) throws {
@@ -83,7 +89,25 @@ struct KeychainMigrationTests {
         let report = LegacyDefaultsMigrator(defaults: defaults, prefix: prefix, store: store).migrate()
 
         #expect(report.migrated.isEmpty)
+        #expect(report.failed["openAIAPIKey"] == "keychain read-back did not match")
         #expect(defaults.data(forKey: prefix + "openAIAPIKey") == Data("sk-openai".utf8))
+    }
+
+    @Test
+    func mismatchedBackupReadBackKeepsUserDefaultsValue() {
+        let (defaults, cleanup) = makeDefaults()
+        defer { cleanup() }
+        let store = FakeSecretStore()
+        store.items["openAIAPIKey"] = Data("newer".utf8)
+        store.corruptReadBack = true
+        defaults.set(Data("older".utf8), forKey: prefix + "openAIAPIKey")
+
+        let report = LegacyDefaultsMigrator(defaults: defaults, prefix: prefix, store: store).migrate()
+
+        #expect(report.keptAsBackup.isEmpty)
+        #expect(report.failed["openAIAPIKey"] == "keychain backup read-back did not match")
+        #expect(store.items["openAIAPIKey"] == Data("newer".utf8))
+        #expect(defaults.data(forKey: prefix + "openAIAPIKey") == Data("older".utf8))
     }
 
     @Test
@@ -247,8 +271,35 @@ struct KeychainMigrationTests {
 
         #expect(service.save("sk-new", forKey: "openAIAPIKey") == false)
         #expect(errors.count == 1)
+        #expect(errors.first?.contains("Nothing was changed") == true)
         #expect(store.items.isEmpty)
         #expect(defaults.dictionaryRepresentation().keys.allSatisfy { !$0.hasPrefix(prefix) })
+    }
+
+    @Test
+    func saveWhoseReadBackFailsDoesNotClaimNothingChanged() {
+        for breakReadBack in [{ (s: FakeSecretStore) in s.corruptReadBack = true },
+                              { (s: FakeSecretStore) in s.failReadsAfterWrite = errSecInteractionNotAllowed }] {
+            let (defaults, cleanup) = makeDefaults()
+            defer { cleanup() }
+            let store = FakeSecretStore()
+            breakReadBack(store)
+            defaults.set(Data("old-key".utf8), forKey: prefix + "openAIAPIKey")
+            var errors: [String] = []
+            let service = KeychainService(
+                store: store, fileStore: store, usingFileKeychain: true,
+                defaults: defaults, legacyPrefix: prefix, reportError: { errors.append($0) }
+            )
+            service.ensureMigrated()
+            let errorsAfterMigration = errors.count
+
+            #expect(service.save("sk-new", forKey: "openAIAPIKey") == false)
+            #expect(errors.count == errorsAfterMigration + 1)
+            #expect(errors.last?.contains("Nothing was changed") == false)
+            #expect(errors.last?.contains("could not be read back") == true)
+            // Unverified, so the legacy copy is not removed.
+            #expect(defaults.data(forKey: prefix + "openAIAPIKey") == Data("old-key".utf8))
+        }
     }
 
     @Test
