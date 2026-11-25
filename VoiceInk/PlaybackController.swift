@@ -83,19 +83,24 @@ class PlaybackController: ObservableObject {
         mediaController.pause()
     }
 
-    /// Whether to send the resume key after this app paused the media. A report
-    /// that the media is still playing only blocks the resume once the listener has
-    /// reported since our pause; before that, the state is stale (a very short
-    /// recording can end before the pause is reported), so the resume goes ahead.
+    /// Whether to send the resume key after this app paused the media: only once the
+    /// listener has reported since our pause and says the same app is now paused.
+    /// With no report the pause changed nothing (the "playing" state was stale, e.g.
+    /// a video that ended or a closed tab), and a Play key with no now-playing app
+    /// makes macOS open Apple Music.
     nonisolated static func shouldResumeAfterOwnPause(
         reportedSincePause: Bool,
         currentBundleId: String?,
         currentIsPlaying: Bool?,
         pausedBundleId: String
     ) -> Bool {
-        guard reportedSincePause else { return true }
+        guard reportedSincePause else { return false }
         return currentBundleId == pausedBundleId && currentIsPlaying == false
     }
+
+    /// How long a resume waits for the listener to report our pause, so a very
+    /// short recording that ends before the report still resumes.
+    private static let pauseReportTimeout: Duration = .seconds(1)
 
     func resumeMedia() async {
         let shouldResume = wasPlayingWhenRecordingStarted
@@ -122,6 +127,14 @@ class PlaybackController: ObservableObject {
 
             if Task.isCancelled {
                 return
+            }
+
+            let deadline = ContinuousClock.now + Self.pauseReportTimeout
+            while !trackInfoReceivedSincePause && ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(50))
+                if Task.isCancelled {
+                    return
+                }
             }
 
             // Decided after the delay so the listener has had time to report our pause.

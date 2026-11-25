@@ -73,11 +73,14 @@ struct RecorderDuckingTests {
     }
 
     @Test
-    func resumeAfterOwnPauseIsNotBlockedByStaleStateButYieldsToTheUser() {
+    func resumeOnlyAfterTheSameAppReportsOurPause() {
         let id = "com.example.player"
-        // Pause not yet reported back: stale "playing" state must not block the resume.
-        #expect(PlaybackController.shouldResumeAfterOwnPause(
+        // Pause never reported back: the playing state was stale and nothing was
+        // paused, so no Play key (it would open Apple Music).
+        #expect(!PlaybackController.shouldResumeAfterOwnPause(
             reportedSincePause: false, currentBundleId: id, currentIsPlaying: true, pausedBundleId: id))
+        #expect(!PlaybackController.shouldResumeAfterOwnPause(
+            reportedSincePause: false, currentBundleId: nil, currentIsPlaying: nil, pausedBundleId: id))
         // Reported paused: resume.
         #expect(PlaybackController.shouldResumeAfterOwnPause(
             reportedSincePause: true, currentBundleId: id, currentIsPlaying: false, pausedBundleId: id))
