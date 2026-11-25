@@ -105,11 +105,14 @@ actor ClaudeCodeLogin {
     /// The read runs off the actor and is cut off after a few seconds, so a
     /// locked Keychain or an unanswered prompt cannot stall dictation start or
     /// the renewal loop; a read that times out counts as not signed in.
+    /// Claude Code keeps its item under the macOS account name, so the read names
+    /// it too: without `-a`, `security` returns whichever item with this service
+    /// it finds first, which can be a stale one an older Claude Code left behind.
     func readCredentials() async -> ClaudeCodeCredentials? {
         let logger = logger
         guard let data = await Self.runCapturingOutput(
             executable: "/usr/bin/security",
-            arguments: ["find-generic-password", "-s", Self.keychainService, "-w"],
+            arguments: Self.keychainReadArguments(account: NSUserName()),
             timeout: Self.keychainReadTimeout,
             logger: logger
         ) else { return nil }
@@ -117,6 +120,10 @@ actor ClaudeCodeLogin {
         let trimmed = Data(String(decoding: data, as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines).utf8)
         return ClaudeCodeCredentials.parse(trimmed)
+    }
+
+    nonisolated static func keychainReadArguments(account: String) -> [String] {
+        ["find-generic-password", "-a", account, "-s", keychainService, "-w"]
     }
 
     /// Runs a command and returns its standard output, or nil when it cannot be

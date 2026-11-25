@@ -43,10 +43,19 @@ struct HarnessTranscriptionTests {
         #"{}"#,
         #"{"claudeAiOauth":{}}"#,
         #"{"claudeAiOauth":{"accessToken":""}}"#,
+        // What Claude Code leaves when its sign-in has ended: signed out, not expired.
+        #"{"claudeAiOauth":{"accessToken":"","refreshToken":"","expiresAt":0,"refreshTokenExpiresAt":1796597843234}}"#,
         #"not json"#,
     ])
     func rejectsClaudeCodeCredentialsWithoutAToken(_ json: String) {
         #expect(ClaudeCodeCredentials.parse(Data(json.utf8)) == nil)
+    }
+
+    @Test
+    func claudeCodeKeychainReadNamesTheAccountLikeClaudeCode() {
+        // Without -a, `security` can return a stale item another Claude Code left.
+        #expect(ClaudeCodeLogin.keychainReadArguments(account: "someone") ==
+            ["find-generic-password", "-a", "someone", "-s", "Claude Code-credentials", "-w"])
     }
 
     @Test
