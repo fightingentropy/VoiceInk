@@ -117,7 +117,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
             // local inference (Cohere). We only surface
             // a notification when the advisory recommends a fallback —
             // softer warnings go to the log to avoid notification spam.
-            let workload = SystemResourceGuard.workload(for: preflightModel.provider)
+            let workload = SystemResourceGuard.workload(for: preflightModel)
             let advisory = SystemResourceGuard.evaluate(workload: workload)
             if let message = advisory.message {
                 logger.notice("Thermal advisory: \(advisory.logDescription, privacy: .public) — \(message, privacy: .public)")
@@ -376,7 +376,10 @@ class VoiceInkEngine: NSObject, ObservableObject {
     /// plenty of memory — the cost of reloading the model outweighs the RAM
     /// we'd save.
     private func scheduleIdleUnloadIfNeeded() {
-        guard SystemResourceGuard.shouldAutoUnloadIdleModels() else { return }
+        guard let model = transcriptionModelManager.currentTranscriptionModel,
+              SystemResourceGuard.shouldAutoUnloadIdleModels(
+                workload: SystemResourceGuard.workload(for: model)
+              ) else { return }
 
         let scheduledGeneration = activityGeneration
         let threshold = SystemResourceGuard.idleUnloadThreshold
@@ -455,12 +458,14 @@ class VoiceInkEngine: NSObject, ObservableObject {
         logger.notice("cleanupResources: completed")
     }
 
+    /// Releases every loaded local model except `model`'s, so switching
+    /// between local models never keeps two resident.
     func retainOnlyLocalModelResources(for model: (any TranscriptionModel)?) async {
-        guard model?.provider != .cohereTranscribe else { return }
+        let retainedModel = model as? LocalCohereTranscribeModel
 
         // This runs after every dictation, so only walk the heap when a model
         // was actually released.
-        if await serviceRegistry.cohereTranscribeTranscriptionService.cleanup() {
+        if await serviceRegistry.cohereTranscribeTranscriptionService.cleanup(retaining: retainedModel) {
             await releaseFreedHeapPages()
         }
     }
@@ -486,6 +491,6 @@ class VoiceInkEngine: NSObject, ObservableObject {
             return
         }
 
-        try await serviceRegistry.cohereTranscribeTranscriptionService.warmup(for: cohereModel)
+        try await serviceRegistry.cohereTranscribeTranscriptionService.prepareModel(for: cohereModel)
     }
 }

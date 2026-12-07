@@ -14,7 +14,7 @@ There is one mode: ephemeral dictation. VoiceInk does not keep a transcript hist
 
 ## Features
 
-- Local transcription with Cohere Transcribe (MLX)
+- Local transcription with Cohere Transcribe 2 (default, 2.6 GB) or Cohere Transcribe 2 Nano (faster, 0.6 GB) on MLX, in 14 languages
 - Optional cloud transcription with OpenAI Live and xAI when an API key is configured
 - Push-to-talk and hands-free global shortcuts
 - Automatic formatting, spoken punctuation, and dictionary replacements

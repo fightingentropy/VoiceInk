@@ -18,7 +18,9 @@ import Foundation
         }
     }
     
+    /// The 14 languages Cohere Transcribe 2 transcribes, plus detection.
     static let cohereTranscribeLanguages = [
+        "auto": "Auto-detect",
         "ar": "Arabic",
         "de": "German",
         "el": "Greek",
@@ -86,14 +88,33 @@ import Foundation
         "vi": "Vietnamese"
     ]
     
+    static let cohereTranscribe2ModelName = "cohere-transcribe-2-local"
+    static let cohereTranscribe2NanoModelName = "cohere-transcribe-2-nano-local"
+    /// The local model new installs and migrated selections use.
+    static let defaultLocalModelName = cohereTranscribe2ModelName
+
     static let models: [any TranscriptionModel] = [
         LocalCohereTranscribeModel(
-            name: "cohere-transcribe-03-2026-local",
-            displayName: "Cohere Transcribe (Local MLX)",
-            size: "2.4 GB",
-            description: "Runs locally on Apple Silicon with native MLX 8-bit inference for high-accuracy live recorder transcription.",
+            name: cohereTranscribe2ModelName,
+            displayName: "Cohere Transcribe 2",
+            repositoryID: LocalCohereTranscribe2Configuration.standardRepository,
+            size: "2.6 GB",
+            description: "The most accurate local model, running privately on Apple Silicon with MLX. Rarely inserts text when nothing was said.",
             speed: 0.94,
             accuracy: 0.99,
+            workload: .heavy,
+            isMultilingualModel: true,
+            supportedLanguages: getLanguageDictionary(isMultilingual: true, provider: .cohereTranscribe)
+        ),
+        LocalCohereTranscribeModel(
+            name: cohereTranscribe2NanoModelName,
+            displayName: "Cohere Transcribe 2 Nano",
+            repositoryID: LocalCohereTranscribe2Configuration.nanoRepository,
+            size: "0.6 GB",
+            description: "About three times faster than Cohere Transcribe 2 with under a third of the memory, for slightly lower accuracy. Runs privately on Apple Silicon.",
+            speed: 0.99,
+            accuracy: 0.96,
+            workload: .moderate,
             isMultilingualModel: true,
             supportedLanguages: getLanguageDictionary(isMultilingual: true, provider: .cohereTranscribe)
         ),

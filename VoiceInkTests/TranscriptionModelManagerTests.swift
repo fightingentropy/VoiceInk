@@ -12,7 +12,7 @@ struct TranscriptionModelManagerTests {
         let manager = TranscriptionModelManager(
             userDefaults: defaults,
             hasAPIKey: { $0.lowercased() == "openai" },
-            isCohereDownloaded: { false }
+            isLocalModelDownloaded: { _ in false }
         )
 
         manager.refreshAllAvailableModels()
@@ -29,7 +29,7 @@ struct TranscriptionModelManagerTests {
         let manager = TranscriptionModelManager(
             userDefaults: defaults,
             hasAPIKey: { _ in false },
-            isCohereDownloaded: { false }
+            isLocalModelDownloaded: { _ in false }
         )
 
         manager.refreshAllAvailableModels()
@@ -46,7 +46,7 @@ struct TranscriptionModelManagerTests {
         let manager = TranscriptionModelManager(
             userDefaults: defaults,
             hasAPIKey: { $0.lowercased() == "xai" },
-            isCohereDownloaded: { false }
+            isLocalModelDownloaded: { _ in false }
         )
 
         manager.refreshAllAvailableModels()
@@ -64,7 +64,7 @@ struct TranscriptionModelManagerTests {
             userDefaults: defaults,
             hasAPIKey: { $0.lowercased() == "cartesia" },
             hasHarnessLogin: { _ in false },
-            isCohereDownloaded: { false }
+            isLocalModelDownloaded: { _ in false }
         )
 
         manager.refreshAllAvailableModels()
@@ -102,7 +102,7 @@ struct TranscriptionModelManagerTests {
         let manager = TranscriptionModelManager(
             userDefaults: defaults,
             hasAPIKey: { $0.lowercased() == "xai" },
-            isCohereDownloaded: { false },
+            isLocalModelDownloaded: { _ in false },
             availableModels: { [fallback] }
         )
 
@@ -116,10 +116,12 @@ struct TranscriptionModelManagerTests {
     @Test
     func catalogContainsTheRetainedAndHarnessModels() {
         #expect(PredefinedModels.models.map(\.name) == [
-            "cohere-transcribe-03-2026-local", "gpt-live-transcribe", "xai-stt",
+            "cohere-transcribe-2-local", "cohere-transcribe-2-nano-local", "gpt-live-transcribe", "xai-stt",
             "claude-code-voice", "codex-dictation"
         ])
-        #expect(PredefinedModels.models.map(\.provider) == [.cohereTranscribe, .openAI, .xAI, .claudeCode, .codex])
+        #expect(PredefinedModels.models.map(\.provider) == [
+            .cohereTranscribe, .cohereTranscribe, .openAI, .xAI, .claudeCode, .codex
+        ])
     }
 
     @Test(arguments: ["ink-2", "apple-speech", "voxtral-mini-realtime-local", "old-custom-model"])
@@ -130,13 +132,13 @@ struct TranscriptionModelManagerTests {
         let manager = TranscriptionModelManager(
             userDefaults: defaults,
             hasAPIKey: { _ in true },
-            isCohereDownloaded: { true }
+            isLocalModelDownloaded: { _ in true }
         )
 
         manager.loadCurrentTranscriptionModel()
 
-        #expect(manager.currentTranscriptionModel?.name == "cohere-transcribe-03-2026-local")
-        #expect(defaults.string(forKey: "CurrentTranscriptionModel") == "cohere-transcribe-03-2026-local")
+        #expect(manager.currentTranscriptionModel?.name == "cohere-transcribe-2-local")
+        #expect(defaults.string(forKey: "CurrentTranscriptionModel") == "cohere-transcribe-2-local")
     }
 
     @Test
@@ -147,7 +149,7 @@ struct TranscriptionModelManagerTests {
         let manager = TranscriptionModelManager(
             userDefaults: defaults,
             hasAPIKey: { $0.lowercased() == "openai" },
-            isCohereDownloaded: { false }
+            isLocalModelDownloaded: { _ in false }
         )
 
         manager.loadCurrentTranscriptionModel()
@@ -164,7 +166,7 @@ struct TranscriptionModelManagerTests {
         let manager = TranscriptionModelManager(
             userDefaults: defaults,
             hasAPIKey: { _ in true },
-            isCohereDownloaded: { true }
+            isLocalModelDownloaded: { _ in true }
         )
 
         manager.loadCurrentTranscriptionModel()
@@ -179,7 +181,7 @@ struct TranscriptionModelManagerTests {
         let manager = TranscriptionModelManager(
             userDefaults: defaults,
             hasAPIKey: { _ in false },
-            isCohereDownloaded: { true }
+            isLocalModelDownloaded: { _ in true }
         )
         manager.loadCurrentTranscriptionModel()
         let retiredModel = CloudModel(
@@ -191,7 +193,62 @@ struct TranscriptionModelManagerTests {
         manager.setDefaultTranscriptionModel(retiredModel)
 
         #expect(manager.currentTranscriptionModel?.provider == .cohereTranscribe)
-        #expect(defaults.string(forKey: "CurrentTranscriptionModel") == "cohere-transcribe-03-2026-local")
+        #expect(defaults.string(forKey: "CurrentTranscriptionModel") == "cohere-transcribe-2-local")
+    }
+
+    @Test
+    func nanoIsTheLocalFallbackWhenOnlyItIsDownloaded() {
+        let (defaults, suiteName) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let manager = TranscriptionModelManager(
+            userDefaults: defaults,
+            hasAPIKey: { _ in true },
+            isLocalModelDownloaded: { $0.name == PredefinedModels.cohereTranscribe2NanoModelName }
+        )
+
+        manager.loadCurrentTranscriptionModel()
+
+        #expect(manager.currentTranscriptionModel?.name == "cohere-transcribe-2-nano-local")
+        #expect(manager.usableModels.map(\.name).contains("cohere-transcribe-2-local") == false)
+    }
+
+    @Test(arguments: [false, true])
+    func retiredLocalModelSelectionMovesToTheNewDefault(_ isReplacementDownloaded: Bool) {
+        let (defaults, suiteName) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set("cohere-transcribe-03-2026-local", forKey: "CurrentTranscriptionModel")
+        var downloadedModels: [String] = []
+        let manager = TranscriptionModelManager(
+            userDefaults: defaults,
+            hasAPIKey: { _ in true },
+            isLocalModelDownloaded: { _ in isReplacementDownloaded },
+            downloadLocalModel: { downloadedModels.append($0.repositoryID) }
+        )
+
+        manager.loadCurrentTranscriptionModel()
+
+        #expect(manager.currentTranscriptionModel?.name == "cohere-transcribe-2-local")
+        #expect(defaults.string(forKey: "CurrentTranscriptionModel") == "cohere-transcribe-2-local")
+        #expect(downloadedModels == (isReplacementDownloaded ? [] : [LocalCohereTranscribe2Configuration.standardRepository]))
+    }
+
+    @Test
+    func savedSelectionOfAnUndownloadedLocalModelIsNotDownloadedAutomatically() {
+        let (defaults, suiteName) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set("cohere-transcribe-2-nano-local", forKey: "CurrentTranscriptionModel")
+        var downloadCount = 0
+        let manager = TranscriptionModelManager(
+            userDefaults: defaults,
+            hasAPIKey: { _ in false },
+            isLocalModelDownloaded: { _ in false },
+            downloadLocalModel: { _ in downloadCount += 1 }
+        )
+
+        manager.loadCurrentTranscriptionModel()
+
+        #expect(manager.currentTranscriptionModel?.name == "cohere-transcribe-2-nano-local")
+        #expect(downloadCount == 0)
     }
 
     private func makeIsolatedDefaults() -> (UserDefaults, String) {

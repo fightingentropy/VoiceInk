@@ -76,7 +76,7 @@ struct LocalTranscriptionHotPathTests {
             0x00, 0x80,
         ])
 
-        let decoded = try CohereNativeFeatureExtractor.decodePCM16Mono(pcm)
+        let decoded = try CohereTranscribeAudio.decodePCM16Mono(pcm)
 
         #expect(decoded.count == 3)
         #expect(decoded[0] == 0)
@@ -92,10 +92,12 @@ struct LocalTranscriptionHotPathTests {
         let model = LocalCohereTranscribeModel(
             name: "cohere-transcribe-test",
             displayName: "Cohere Test",
+            repositoryID: "test/cohere",
             size: "0 GB",
             description: "Test model",
             speed: 1,
             accuracy: 1,
+            workload: .heavy,
             isMultilingualModel: true,
             supportedLanguages: ["en": "English"]
         )
@@ -121,10 +123,12 @@ struct LocalTranscriptionHotPathTests {
         let model = LocalCohereTranscribeModel(
             name: "cohere-transcribe-test",
             displayName: "Cohere Test",
+            repositoryID: "test/cohere",
             size: "0 GB",
             description: "Test model",
             speed: 1,
             accuracy: 1,
+            workload: .heavy,
             isMultilingualModel: true,
             supportedLanguages: ["en": "English"]
         )

@@ -4,7 +4,17 @@ import os
 
 @MainActor
 class TranscriptionModelManager: ObservableObject {
-    private static let preferredDefaultModelNames = ["cohere-transcribe-03-2026-local", "gpt-live-transcribe", "xai-stt"]
+    private static let preferredDefaultModelNames = [
+        PredefinedModels.cohereTranscribe2ModelName,
+        PredefinedModels.cohereTranscribe2NanoModelName,
+        "gpt-live-transcribe",
+        "xai-stt"
+    ]
+
+    /// Saved selections of models that were replaced, mapped to their successor.
+    static let retiredModelReplacements = [
+        "cohere-transcribe-03-2026-local": PredefinedModels.defaultLocalModelName
+    ]
 
     @Published var currentTranscriptionModel: (any TranscriptionModel)?
     @Published var allAvailableModels: [any TranscriptionModel]
@@ -13,7 +23,8 @@ class TranscriptionModelManager: ObservableObject {
     private let userDefaults: UserDefaults
     private let hasAPIKey: (String) -> Bool
     private let hasHarnessLogin: (ModelProvider) -> Bool
-    private let isCohereDownloaded: () -> Bool
+    private let isLocalModelDownloaded: (LocalCohereTranscribeModel) -> Bool
+    private let downloadLocalModel: (LocalCohereTranscribeModel) -> Void
     private let availableModels: () -> [any TranscriptionModel]
 
     private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "TranscriptionModelManager")
@@ -33,15 +44,21 @@ class TranscriptionModelManager: ObservableObject {
                 return false
             }
         },
-        isCohereDownloaded: @escaping () -> Bool = {
-            CohereNativeModelManager.shared.isModelDownloaded()
+        isLocalModelDownloaded: @escaping (LocalCohereTranscribeModel) -> Bool = { model in
+            CohereTranscribeModelManager.shared.isModelDownloaded(for: model.repositoryID)
+        },
+        downloadLocalModel: @escaping (LocalCohereTranscribeModel) -> Void = { model in
+            // A test host shares the installed app's model folder.
+            guard !KeychainService.isHostingTests() else { return }
+            Task { await CohereTranscribeModelManager.shared.downloadModelIfNeeded(model.repositoryID) }
         },
         availableModels: @escaping () -> [any TranscriptionModel] = { PredefinedModels.models }
     ) {
         self.userDefaults = userDefaults
         self.hasAPIKey = hasAPIKey
         self.hasHarnessLogin = hasHarnessLogin
-        self.isCohereDownloaded = isCohereDownloaded
+        self.isLocalModelDownloaded = isLocalModelDownloaded
+        self.downloadLocalModel = downloadLocalModel
         self.availableModels = availableModels
         self.allAvailableModels = availableModels()
 
@@ -61,7 +78,7 @@ class TranscriptionModelManager: ObservableObject {
         allAvailableModels.filter { model in
             switch model.provider {
             case .cohereTranscribe:
-                return isCohereDownloaded()
+                return (model as? LocalCohereTranscribeModel).map(isLocalModelDownloaded) ?? false
             case .openAI, .xAI:
                 return hasAPIKey(model.provider.apiKeyProviderName)
             case .claudeCode, .codex:
@@ -73,9 +90,16 @@ class TranscriptionModelManager: ObservableObject {
     // MARK: - Model loading from UserDefaults
 
     func loadCurrentTranscriptionModel() {
-        guard let savedModelName = userDefaults.string(forKey: "CurrentTranscriptionModel") else {
+        guard var savedModelName = userDefaults.string(forKey: "CurrentTranscriptionModel") else {
             selectPreferredDefaultModelIfNeeded()
             return
+        }
+
+        let replacementModelName = Self.retiredModelReplacements[savedModelName]
+        if let replacementModelName {
+            logger.notice("Moving the saved model selection from retired \(savedModelName, privacy: .public) to \(replacementModelName, privacy: .public)")
+            savedModelName = replacementModelName
+            userDefaults.set(replacementModelName, forKey: "CurrentTranscriptionModel")
         }
 
         guard let savedModel = allAvailableModels.first(where: { $0.name == savedModelName }) else {
@@ -86,6 +110,15 @@ class TranscriptionModelManager: ObservableObject {
         }
 
         currentTranscriptionModel = savedModel
+
+        // The installed app removes the retired model's files at launch, so
+        // fetch its replacement to keep dictating locally.
+        if replacementModelName != nil,
+           let localModel = savedModel as? LocalCohereTranscribeModel,
+           !isLocalModelDownloaded(localModel) {
+            logger.notice("Downloading \(localModel.displayName, privacy: .public) to replace the retired local model")
+            downloadLocalModel(localModel)
+        }
     }
 
     // MARK: - Set default model

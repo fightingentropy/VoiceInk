@@ -50,15 +50,20 @@ extension TranscriptionModel {
     }
 }
 
+/// A Cohere Transcribe 2 checkpoint that runs on the Mac.
 struct LocalCohereTranscribeModel: TranscriptionModel {
     let id = UUID()
     let name: String
     let displayName: String
+    /// The pinned Hugging Face repository the weights download from.
+    let repositoryID: String
     let size: String
     let description: String
     let provider: ModelProvider = .cohereTranscribe
     let speed: Double
     let accuracy: Double
+    /// How hard the model works the Mac, for the thermal advisory and idle unload.
+    let workload: SystemResourceGuard.Workload
     let isMultilingualModel: Bool
     let supportedLanguages: [String: String]
 }

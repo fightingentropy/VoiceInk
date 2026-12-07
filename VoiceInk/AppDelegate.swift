@@ -23,7 +23,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard CohereNativeModelManager.shared.hasActiveDownloads else {
+        guard CohereTranscribeModelManager.shared.hasActiveDownloads else {
             return .terminateNow
         }
 

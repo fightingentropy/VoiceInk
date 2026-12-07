@@ -1,8 +1,10 @@
 import Foundation
 
 enum AppDefaults {
-    static func registerDefaults() {
-        clearRemovedFeatureValues(in: .standard)
+    static func registerDefaults(clearingRemovedValues: Bool = true) {
+        if clearingRemovedValues {
+            clearRemovedFeatureValues(in: .standard)
+        }
 
         UserDefaults.standard.register(defaults: [
             // Onboarding & General
@@ -54,6 +56,8 @@ enum AppDefaults {
             "PasteLiveTranscriptImmediately",
             "RecorderType",
             "LocalVoxtralModelName",
+            "LocalCohereTranscribeRepository",
+            "LocalCohereTranscribeRevision",
             "CurrentModel",
             "IsTranscriptionCleanupEnabled",
             "TranscriptionRetentionMinutes",

@@ -252,7 +252,7 @@ struct HarnessTranscriptionTests {
             userDefaults: defaults,
             hasAPIKey: { _ in false },
             hasHarnessLogin: { $0 == .codex },
-            isCohereDownloaded: { false }
+            isLocalModelDownloaded: { _ in false }
         )
 
         #expect(manager.usableModels.map(\.name) == ["codex-dictation"])

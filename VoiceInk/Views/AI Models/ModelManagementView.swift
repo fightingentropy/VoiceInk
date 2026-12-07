@@ -92,8 +92,9 @@ struct ModelManagementView: View {
                                 alertTitle = "Delete Model"
                                 alertMessage = "Delete the local MLX model files for '\(model.displayName)'?"
                                 deleteActionClosure = {
+                                    guard let localModel = model as? LocalCohereTranscribeModel else { return }
                                     Task {
-                                        await CohereNativeModelManager.shared.deleteManagedAssets()
+                                        await CohereTranscribeModelManager.shared.deleteManagedAssets(for: localModel.repositoryID)
                                         if transcriptionModelManager.currentTranscriptionModel?.name == model.name {
                                             transcriptionModelManager.clearCurrentTranscriptionModel()
                                         }
@@ -113,7 +114,8 @@ struct ModelManagementView: View {
 
     private var displayedModels: [any TranscriptionModel] {
         let preferredOrder = [
-            "cohere-transcribe-03-2026-local",
+            PredefinedModels.cohereTranscribe2ModelName,
+            PredefinedModels.cohereTranscribe2NanoModelName,
             "gpt-live-transcribe",
             "xai-stt",
             "claude-code-voice",

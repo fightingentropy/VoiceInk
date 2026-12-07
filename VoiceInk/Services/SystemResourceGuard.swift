@@ -43,9 +43,9 @@ enum SystemResourceGuard {
     enum Workload: Sendable {
         /// Network-bound or otherwise modest local footprint (cloud models).
         case light
-        /// Mixed ANE + GPU inference.
+        /// Small on-device MLX model (Cohere Transcribe 2 Nano, under 1 GB resident).
         case moderate
-        /// GPU-dominant MLX inference (Cohere Transcribe).
+        /// Multi-GB GPU-dominant MLX model (Cohere Transcribe 2, about 2.8 GB resident).
         case heavy
     }
 
@@ -108,15 +108,24 @@ enum SystemResourceGuard {
         )
     }
 
-    /// Returns true when we should proactively release large on-device
-    /// transcription models after an idle period. We only recommend auto-
-    /// unload on Macs with <= 16 GB of physical RAM — on larger machines
-    /// keeping the model resident wins on latency and doesn't meaningfully
-    /// pressure memory.
-    static func shouldAutoUnloadIdleModels() -> Bool {
-        let physicalMemoryBytes = ProcessInfo.processInfo.physicalMemory
-        let sixteenGiB: UInt64 = 16 * 1024 * 1024 * 1024
-        return physicalMemoryBytes <= sixteenGiB
+    /// Returns true when we should proactively release an on-device
+    /// transcription model of this workload after an idle period. A heavy
+    /// model is unloaded on Macs with <= 16 GB of physical RAM and a moderate
+    /// one only on <= 8 GB; on larger machines keeping the model resident
+    /// wins on latency and doesn't meaningfully pressure memory.
+    static func shouldAutoUnloadIdleModels(
+        workload: Workload,
+        physicalMemoryBytes: UInt64 = ProcessInfo.processInfo.physicalMemory
+    ) -> Bool {
+        let gibibyte: UInt64 = 1024 * 1024 * 1024
+        switch workload {
+        case .light:
+            return false
+        case .moderate:
+            return physicalMemoryBytes <= 8 * gibibyte
+        case .heavy:
+            return physicalMemoryBytes <= 16 * gibibyte
+        }
     }
 
     /// How long to wait after the last transcription before we consider
@@ -125,11 +134,11 @@ enum SystemResourceGuard {
     static let idleUnloadThreshold: TimeInterval = 10 * 60
 
     /// Convenience for the VoiceInk engine: classifies a transcription
-    /// provider into a workload class.
-    static func workload(for provider: ModelProvider) -> Workload {
-        switch provider {
+    /// model into a workload class.
+    static func workload(for model: any TranscriptionModel) -> Workload {
+        switch model.provider {
         case .cohereTranscribe:
-            return .heavy
+            return (model as? LocalCohereTranscribeModel)?.workload ?? .heavy
         case .openAI, .xAI, .claudeCode, .codex:
             // Network-bound: negligible local thermal impact.
             return .light

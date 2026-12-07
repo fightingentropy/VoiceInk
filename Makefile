@@ -41,7 +41,7 @@ test: prerequisites resolve-packages
 		CODE_SIGNING_ALLOWED=NO \
 		test \
 		-only-testing:VoiceInkTests/AudioDeviceSwitchTests \
-		-only-testing:VoiceInkTests/CohereNativeFoundationTests \
+		-only-testing:VoiceInkTests/CohereTranscribe2FoundationTests \
 		-only-testing:VoiceInkTests/DictationFormattingTests \
 		-only-testing:VoiceInkTests/DictionaryImportPlanTests \
 		-only-testing:VoiceInkTests/EphemeralTranscriptionPolicyTests \

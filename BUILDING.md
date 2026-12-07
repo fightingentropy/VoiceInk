@@ -9,7 +9,7 @@ This guide covers local development builds, `/Applications` installs, tests, and
 - Swift + `xcodebuild` command-line tools (`xcode-select --install`)
 - `rsync` (ships with macOS)
 
-VoiceInk pulls its local runtime (mlx-swift for Cohere Transcribe) as a Swift package. There is no separate external build step.
+VoiceInk pulls its local runtime (mlx-swift for Cohere Transcribe 2) as a Swift package. There is no separate external build step.
 
 ## Quick start
 
@@ -110,7 +110,7 @@ If you want to produce a signed distribution with an Apple Developer account, su
 
 ## Model runtime notes
 
-- Cohere Transcribe uses the native MLX path (`mlx-swift`). Assets download on demand to `~/Library/Application Support/com.fightingentropy.VoiceInk/Models/CohereTranscribe/`; progress is surfaced in the Models UI.
+- Cohere Transcribe 2 (`mlx-community/cohere-transcribe-2.0-8bit`, the default local model) and Cohere Transcribe 2 Nano (`mlx-community/cohere-transcribe-2.0-nano-8bit`) run on the native MLX path (`mlx-swift`). Weights download on demand, pinned to a commit, to `~/Library/Application Support/com.fightingentropy.VoiceInk/Models/CohereTranscribe/NativeMLX/`; progress is surfaced in the Models UI. The previous Cohere Transcribe 03-2026 weights are deleted at launch, and a saved selection of that model moves to Cohere Transcribe 2. See [`scripts/model-benchmark.md`](scripts/model-benchmark.md) for the evaluation behind the choice.
 - OpenAI Live and xAI stream audio to the provider and need an API key.
 
 All model downloads are local; nothing is telemetered.
@@ -129,7 +129,7 @@ All model downloads are local; nothing is telemetered.
 xcodebuild test -project VoiceInk.xcodeproj -scheme VoiceInk -destination 'platform=macOS'
 ```
 
-Or `⌘U` in Xcode. See [`VoiceInkTests/`](VoiceInkTests/) for the available targets — local transcription hot-path and streaming lifecycle tests, plus opt-in Cohere smoke and model comparison benchmarks.
+Or `⌘U` in Xcode. See [`VoiceInkTests/`](VoiceInkTests/) for the available targets — local transcription hot-path and streaming lifecycle tests, plus opt-in Cohere Transcribe 2 smoke and model comparison benchmarks.
 
 ## Troubleshooting
 

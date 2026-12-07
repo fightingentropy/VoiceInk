@@ -7,18 +7,18 @@ struct LocalCohereTranscribeModelCardView: View {
     var deleteAction: () -> Void
     var setDefaultAction: () -> Void
 
-    @ObservedObject private var nativeModelManager = CohereNativeModelManager.shared
+    @ObservedObject private var modelManager = CohereTranscribeModelManager.shared
 
-    private var availability: CohereNativeModelLocator.Availability {
-        nativeModelManager.availability()
+    private var availability: CohereTranscribeModelLocator.Availability {
+        modelManager.availability(for: model.repositoryID)
     }
 
-    private var downloadState: CohereNativeModelManager.DownloadState {
-        nativeModelManager.downloadState()
+    private var downloadState: CohereTranscribeModelManager.DownloadState {
+        modelManager.downloadState(for: model.repositoryID)
     }
 
     private var isDownloaded: Bool {
-        nativeModelManager.isModelDownloaded()
+        modelManager.isModelDownloaded(for: model.repositoryID)
     }
 
     private var isDownloading: Bool {
@@ -26,7 +26,7 @@ struct LocalCohereTranscribeModelCardView: View {
     }
 
     private var downloadFraction: Double {
-        nativeModelManager.downloadProgress[LocalCohereTranscribeConfiguration.nativeModelRepository] ?? 0
+        modelManager.downloadProgress[model.repositoryID] ?? 0
     }
 
     private var downloadButtonLabel: String {
@@ -122,15 +122,17 @@ struct LocalCohereTranscribeModelCardView: View {
 
     private var actionSection: some View {
         HStack(spacing: Spacing.xs) {
-            if isCurrent {
-                EmptyView()
-            } else if isDownloaded {
-                Button("Set as Default", action: setDefaultAction)
-                    .buttonStyle(.primaryAction(size: .small))
+            // A selection migrated from a retired model can be current before
+            // its download finishes, so offer the download regardless.
+            if isDownloaded {
+                if !isCurrent {
+                    Button("Set as Default", action: setDefaultAction)
+                        .buttonStyle(.primaryAction(size: .small))
+                }
             } else {
                 Button {
                     Task {
-                        await nativeModelManager.downloadModelIfNeeded()
+                        await modelManager.downloadModelIfNeeded(model.repositoryID)
                     }
                 } label: {
                     HStack(spacing: Spacing.xs) {

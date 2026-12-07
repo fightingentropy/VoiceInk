@@ -32,7 +32,12 @@ struct VoiceInkApp: App {
         let launchClock = ContinuousClock()
         let initStartedAt = launchClock.now
 
-        AppDefaults.registerDefaults()
+        // A test host is this app, sharing the installed app's preferences
+        // and Application Support folder, so it must not migrate or delete
+        // anything there.
+        let isHostingTests = KeychainService.isHostingTests()
+
+        AppDefaults.registerDefaults(clearingRemovedValues: !isHostingTests)
 
         let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "Initialization")
         let schema = Schema([
@@ -120,16 +125,24 @@ struct VoiceInkApp: App {
         // UserDefaults lookups don't stall first paint on cold launch.
         Task { @MainActor in
             transcriptionModelManager.refreshAllAvailableModels()
-            transcriptionModelManager.loadCurrentTranscriptionModel()
+            // Loading the saved selection can migrate it and start a model
+            // download.
+            if !isHostingTests {
+                transcriptionModelManager.loadCurrentTranscriptionModel()
+            }
             ClaudeCodeLoginKeeper.shared.start { [weak transcriptionModelManager] in
                 transcriptionModelManager?.currentTranscriptionModel?.provider == .claudeCode
             }
         }
 
-        // Reclaim disk from model engines that were removed from the app.
-        Task.detached(priority: .utility) {
-            for directory in AppStoragePaths.retiredModelDirectories {
-                try? FileManager.default.removeItem(at: directory)
+        // Reclaim disk from model engines and versions that were removed from
+        // the app.
+        if !isHostingTests {
+            let retiredDirectories = AppStoragePaths.retiredModelDirectories(
+                includingCohereV1Weights: AppStoragePaths.isInstalledApp()
+            )
+            Task.detached(priority: .utility) {
+                AppStoragePaths.removeDirectories(retiredDirectories)
             }
         }
 

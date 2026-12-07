@@ -1,9 +1,11 @@
 import Foundation
 import os
 
+/// Downloads, locates and deletes the app-managed Cohere Transcribe 2 models.
+/// Download state is keyed by model reference (a pinned repository ID).
 @MainActor
-final class CohereNativeModelManager: ObservableObject {
-    static let shared = CohereNativeModelManager()
+final class CohereTranscribeModelManager: ObservableObject {
+    static let shared = CohereTranscribeModelManager()
 
     enum DownloadState: Equatable {
         case idle
@@ -25,19 +27,16 @@ final class CohereNativeModelManager: ObservableObject {
     /// appear to jump backwards when smaller siblings finish.
     @Published private(set) var downloadProgress: [String: Double] = [:]
 
-    private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "CohereNativeModelManager")
+    private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "CohereTranscribeModelManager")
     private let urlSession = URLSession(configuration: .default)
 
-    private init() {
-        purgeObsoleteManagedArtifactsIfNeeded()
-        syncDownloadState()
+    private init() {}
+
+    func availability(for modelReference: String) -> CohereTranscribeModelLocator.Availability {
+        CohereTranscribeModelLocator.availability(for: modelReference)
     }
 
-    func availability(for modelReference: String = LocalCohereTranscribeConfiguration.nativeModelRepository) -> CohereNativeModelLocator.Availability {
-        CohereNativeModelLocator.availability(for: modelReference)
-    }
-
-    func isModelDownloaded(for modelReference: String = LocalCohereTranscribeConfiguration.nativeModelRepository) -> Bool {
+    func isModelDownloaded(for modelReference: String) -> Bool {
         switch availability(for: modelReference) {
         case .appManaged, .externalLocalPath:
             return true
@@ -46,7 +45,7 @@ final class CohereNativeModelManager: ObservableObject {
         }
     }
 
-    func downloadState(for modelReference: String = LocalCohereTranscribeConfiguration.nativeModelRepository) -> DownloadState {
+    func downloadState(for modelReference: String) -> DownloadState {
         if isModelDownloaded(for: modelReference) {
             return .completed
         }
@@ -58,7 +57,7 @@ final class CohereNativeModelManager: ObservableObject {
         downloadStates.values.contains(.downloading)
     }
 
-    func downloadModelIfNeeded(_ modelReference: String = LocalCohereTranscribeConfiguration.nativeModelRepository) async {
+    func downloadModelIfNeeded(_ modelReference: String) async {
         guard downloadState(for: modelReference) != .downloading else { return }
 
         switch availability(for: modelReference) {
@@ -70,12 +69,12 @@ final class CohereNativeModelManager: ObservableObject {
             break
         }
 
-        guard let repositoryID = CohereNativeModelLocator.repositoryID(from: modelReference) else {
+        guard let repositoryID = CohereTranscribeModelLocator.repositoryID(from: modelReference) else {
             downloadStates[modelReference] = .failed("Only Hugging Face repository IDs can be downloaded automatically.")
             return
         }
 
-        let terminationReason = "Downloading Cohere MLX model \(modelReference)"
+        let terminationReason = "Downloading Cohere Transcribe model \(modelReference)"
         ProcessInfo.processInfo.disableAutomaticTermination(terminationReason)
         ProcessInfo.processInfo.disableSuddenTermination()
         defer {
@@ -93,30 +92,25 @@ final class CohereNativeModelManager: ObservableObject {
             postAvailabilityDidChange()
         } catch {
             let message = error.localizedDescription
-            logger.error("Native Cohere MLX asset download failed: \(message, privacy: .public)")
+            logger.error("Cohere Transcribe download of \(modelReference, privacy: .public) failed: \(message, privacy: .public)")
             downloadStates[modelReference] = .failed(message)
             downloadProgress[modelReference] = nil
         }
     }
 
-    func preparedModelDirectory(
-        for modelReference: String = LocalCohereTranscribeConfiguration.nativeModelRepository,
-        autoDownload: Bool = false
-    ) async throws -> URL {
+    /// The folder of an already downloaded model. Downloads go through
+    /// ``downloadModelIfNeeded(_:)``.
+    func preparedModelDirectory(for modelReference: String) async throws -> URL {
         switch availability(for: modelReference) {
         case .appManaged(let url), .externalLocalPath(let url):
             return url
         case .missing:
-            guard autoDownload,
-                  let repositoryID = CohereNativeModelLocator.repositoryID(from: modelReference) else {
-                throw CohereNativeModelError.missingModelAssets
-            }
-            return try await materializeRepository(repositoryID, progressKey: modelReference)
+            throw CohereTranscribeModelError.missingModelAssets
         }
     }
 
-    func deleteManagedAssets(for modelReference: String = LocalCohereTranscribeConfiguration.nativeModelRepository) async {
-        await CohereNativeRuntime.shared.clearPreparedBootstraps()
+    func deleteManagedAssets(for modelReference: String) async {
+        await CohereTranscribe2Runtime.shared.releaseModel(modelReference)
 
         do {
             if case .appManaged(let directoryURL) = availability(for: modelReference),
@@ -124,17 +118,16 @@ final class CohereNativeModelManager: ObservableObject {
                 try FileManager.default.removeItem(at: directoryURL)
             }
 
-            purgeObsoleteManagedArtifactsIfNeeded()
             downloadStates[modelReference] = .idle
             postAvailabilityDidChange()
         } catch {
-            logger.error("Failed to delete native Cohere MLX assets: \(error.localizedDescription, privacy: .public)")
+            logger.error("Failed to delete Cohere Transcribe model \(modelReference, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
     }
 
     private func materializeRepository(_ repositoryID: String, progressKey: String? = nil) async throws -> URL {
-        let destinationDirectory = CohereNativeModelLocator.appManagedModelDirectory(for: repositoryID)
-        if CohereNativeModelLocator.isModelDirectoryComplete(destinationDirectory) {
+        let destinationDirectory = CohereTranscribeModelLocator.appManagedModelDirectory(for: repositoryID)
+        if CohereTranscribeModelLocator.isModelDirectoryComplete(destinationDirectory) {
             return destinationDirectory
         }
 
@@ -143,7 +136,7 @@ final class CohereNativeModelManager: ObservableObject {
 
     private func downloadRepository(_ repositoryID: String, progressKey: String? = nil) async throws -> URL {
         let fileManager = FileManager.default
-        let destinationDirectory = CohereNativeModelLocator.appManagedModelDirectory(for: repositoryID)
+        let destinationDirectory = CohereTranscribeModelLocator.appManagedModelDirectory(for: repositoryID)
         let temporaryDirectory = destinationDirectory.appendingPathExtension("download")
 
         try AppStoragePaths.createDirectoryIfNeeded(at: AppStoragePaths.cohereTranscribeNativeDirectory)
@@ -165,40 +158,35 @@ final class CohereNativeModelManager: ObservableObject {
         }
     }
 
+    /// Downloads always use a pinned commit, so a repository update can never
+    /// change the weights a user runs without an app release.
     private func downloadRequiredFiles(for repositoryID: String, into directory: URL, progressKey: String? = nil) async throws {
-        let requiredFiles = [
-            "config.json",
-            "tokenizer.model",
-            "tokenizer_config.json",
-            "special_tokens_map.json",
-            "preprocessor_config.json",
-            "model.safetensors"
-        ]
-
-        for filename in requiredFiles {
-            try await downloadFile(named: filename, from: repositoryID, into: directory, progressKey: progressKey)
+        guard let revision = LocalCohereTranscribe2Configuration.revision(for: repositoryID) else {
+            throw CohereTranscribeModelError.invalidRepository
         }
 
-        let optionalFiles = [
-            "conversion_summary.json",
-            "key_map.json"
-        ]
-
-        for filename in optionalFiles {
-            _ = try? await downloadFile(named: filename, from: repositoryID, into: directory, progressKey: progressKey)
+        for filename in CohereTranscribeModelLocator.requiredFiles {
+            try await downloadFile(
+                named: filename, from: repositoryID, revision: revision, into: directory, progressKey: progressKey
+            )
         }
     }
 
     @discardableResult
-    private func downloadFile(named filename: String, from repositoryID: String, into directory: URL, progressKey: String? = nil) async throws -> URL {
+    private func downloadFile(
+        named filename: String,
+        from repositoryID: String,
+        revision: String,
+        into directory: URL,
+        progressKey: String? = nil
+    ) async throws -> URL {
         let destinationURL = directory.appendingPathComponent(filename)
         if FileManager.default.fileExists(atPath: destinationURL.path) {
             return destinationURL
         }
 
-        let revision = LocalCohereTranscribeConfiguration.nativeModelRevision
         guard let remoteURL = URL(string: "https://huggingface.co/\(repositoryID)/resolve/\(revision)/\(filename)") else {
-            throw CohereNativeModelError.invalidRepository
+            throw CohereTranscribeModelError.invalidRepository
         }
 
         var request = URLRequest(url: remoteURL)
@@ -235,14 +223,14 @@ final class CohereNativeModelManager: ObservableObject {
     ) throws {
         do {
             guard let httpResponse = response as? HTTPURLResponse else {
-                throw CohereNativeModelError.invalidResponse
+                throw CohereTranscribeModelError.invalidResponse
             }
 
             guard (200...299).contains(httpResponse.statusCode) else {
                 if httpResponse.statusCode == 404 {
-                    throw CohereNativeModelError.fileNotFound(filename)
+                    throw CohereTranscribeModelError.fileNotFound(filename)
                 }
-                throw CohereNativeModelError.httpError(httpResponse.statusCode)
+                throw CohereTranscribeModelError.httpError(httpResponse.statusCode)
             }
 
             try FileManager.default.moveItem(at: temporaryURL, to: destinationURL)
@@ -268,7 +256,7 @@ final class CohereNativeModelManager: ObservableObject {
                     return
                 }
                 guard let tempURL, let response else {
-                    continuation.resume(throwing: CohereNativeModelError.invalidResponse)
+                    continuation.resume(throwing: CohereTranscribeModelError.invalidResponse)
                     return
                 }
                 // The completion handler deletes tempURL on return, so move
@@ -288,49 +276,13 @@ final class CohereNativeModelManager: ObservableObject {
                     task.progress.observe(\.fractionCompleted, options: [.new]) { progress, _ in
                         let fraction = progress.fractionCompleted
                         Task { @MainActor in
-                            CohereNativeModelManager.shared.downloadProgress[progressKey] = max(0, min(1, fraction))
+                            CohereTranscribeModelManager.shared.downloadProgress[progressKey] = max(0, min(1, fraction))
                         }
                     }
                 )
             }
 
             task.resume()
-        }
-    }
-
-    private func syncDownloadState(for modelReference: String = LocalCohereTranscribeConfiguration.nativeModelRepository) {
-        if isModelDownloaded(for: modelReference) {
-            downloadStates[modelReference] = .completed
-        } else if downloadStates[modelReference] != .downloading {
-            downloadStates[modelReference] = .idle
-        }
-    }
-
-    private func purgeObsoleteManagedArtifactsIfNeeded() {
-        let fileManager = FileManager.default
-        var obsoleteDirectories = [
-            AppStoragePaths.cachesDirectory.appendingPathComponent("CohereTranscribe", isDirectory: true),
-            AppStoragePaths.cohereTranscribeDirectory.appendingPathComponent("HuggingFace", isDirectory: true),
-            AppStoragePaths.cohereTranscribeDirectory.appendingPathComponent("Runtime", isDirectory: true)
-        ]
-
-        // If the user previously downloaded the 4.1 GB fp16 build but is now
-        // on the 4-bit default, reclaim the disk by removing the old artifacts.
-        // Users who pinned the fp16 repo via UserDefaults will skip this branch.
-        let activeRepository = LocalCohereTranscribeConfiguration.nativeModelRepository
-        let legacyFP16Repository = "beshkenadze/cohere-transcribe-03-2026-mlx-fp16"
-        if activeRepository != legacyFP16Repository {
-            obsoleteDirectories.append(
-                CohereNativeModelLocator.appManagedModelDirectory(for: legacyFP16Repository)
-            )
-        }
-
-        for directory in obsoleteDirectories where fileManager.fileExists(atPath: directory.path) {
-            do {
-                try fileManager.removeItem(at: directory)
-            } catch {
-                logger.error("Failed to remove obsolete Cohere asset at \(directory.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            }
         }
     }
 
@@ -364,7 +316,7 @@ private final class CohereDownloadProgressObservation: @unchecked Sendable {
     }
 }
 
-enum CohereNativeModelError: LocalizedError, Equatable {
+enum CohereTranscribeModelError: LocalizedError, Equatable {
     case invalidRepository
     case invalidResponse
     case httpError(Int)
@@ -374,15 +326,15 @@ enum CohereNativeModelError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .invalidRepository:
-            return "Invalid Cohere MLX repository ID."
+            return "This Cohere Transcribe repository is not one the app can download."
         case .invalidResponse:
-            return "The native Cohere MLX download server returned an invalid response."
+            return "The Cohere Transcribe download server returned an invalid response."
         case .httpError(let statusCode):
-            return "Native Cohere MLX download failed with HTTP \(statusCode)."
+            return "The Cohere Transcribe download failed with HTTP \(statusCode)."
         case .fileNotFound(let filename):
-            return "The native Cohere MLX file \(filename) was not found."
+            return "The Cohere Transcribe file \(filename) was not found."
         case .missingModelAssets:
-            return "Cohere Transcribe MLX has not been downloaded yet."
+            return "This Cohere Transcribe model has not been downloaded yet."
         }
     }
 }
