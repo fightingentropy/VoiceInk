@@ -34,7 +34,6 @@ enum ViewType: String, CaseIterable, Identifiable {
 }
 
 struct ContentView: View {
-    @EnvironmentObject private var transcriptionModelManager: TranscriptionModelManager
     @State private var selectedView: ViewType? = .settings
 
     private let visibleViewTypes: [ViewType] = [
@@ -120,8 +119,6 @@ struct ContentView: View {
             .tint(Color(nsColor: .secondaryLabelColor))
             .scrollContentBackground(.hidden)
             .safeAreaPadding(.horizontal, 8)
-
-            currentModelFooter
         }
         .background(.ultraThinMaterial)
     }
@@ -158,39 +155,6 @@ struct ContentView: View {
         .padding(.horizontal, 20)
         .padding(.top, 16)
         .padding(.bottom, 22)
-    }
-
-    /// Glanceable reminder of which model dictation will use; jumps to Models.
-    private var currentModelFooter: some View {
-        Button {
-            selectedView = .models
-        } label: {
-            HStack(spacing: 10) {
-                IconTile(systemName: "waveform", size: 28)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Default model")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-
-                    Text(transcriptionModelManager.currentTranscriptionModel?.displayName ?? "None selected")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .contentShape(Rectangle())
-            .surfaceCard(cornerRadius: 14)
-        }
-        .buttonStyle(.plain)
-        .help("Choose the default transcription model")
-        .padding(.horizontal, 14)
-        .padding(.bottom, 14)
     }
 
     @ViewBuilder
