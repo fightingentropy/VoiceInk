@@ -15,14 +15,14 @@ import MLXNN
 // kernels (mlx/backend/metal/kernels/rms_norm.metal and rope.metal; MLX: MIT
 // License, Copyright © 2023 Apple Inc.). The attention kernel follows
 // nanoattention (MIT License, Copyright (c) 2026 justrach); see
-// ``CohereTranscribe2EncoderAttentionKernels/attention(dtype:headDimension:)``.
+// ``CohereTranscribe2EncoderAttentionKernels/attention(headDimension:)``.
 // The licenses' full texts are in VoiceInk/Resources/ThirdPartyNotices.txt,
 // which ships in the app.
 
 /// One encoder layer's fused self-attention, built by
 /// ``make(attention:includesNormsAndRoPE:includesAttentionKernel:)`` once the
 /// weights are loaded, when the layer has per-head norms and RoPE and its
-/// weights are half precision. It holds the norm and RoPE kernel, the
+/// weights are float16. It holds the norm and RoPE kernel, the
 /// attention kernel or both; the attention module runs MLX's operations for
 /// a missing one.
 struct CohereTranscribe2FusedEncoderAttention {
@@ -52,24 +52,27 @@ struct CohereTranscribe2FusedEncoderAttention {
         else { return nil }
         let dtype = queryNorm.weight.dtype
         let headDimension = attention.headDimension
-        let normalizes = includesNormsAndRoPE && normalizesWithMLXRounding
-        guard Kernels.supports(dtype),
+        // The bfloat16 variant produced intermittent infinities on macOS 26
+        // even for finite, seven-token inputs. Keep the checkpoint-precision
+        // fallback entirely on MLX, including its norms and rotations.
+        guard dtype == .float16,
               keyNorm.weight.dtype == dtype,
               queryNorm.eps == keyNorm.eps,
               attention.keyValueHeadCount == attention.headCount,
               // Whole 8x8 matrices per head; up to 20 of them per SIMD group.
               headDimension % 8 == 0,
-              headDimension <= 160,
-              normalizes || includesAttentionKernel
+              headDimension <= 160
         else { return nil }
+        let normalizes = includesNormsAndRoPE && normalizesWithMLXRounding
+        guard normalizes || includesAttentionKernel else { return nil }
         return Self(
             dtype: dtype,
             headCount: attention.headCount,
             headDimension: headDimension,
             normalizeAndRotate: normalizes
-                ? Kernels.normalizeAndRotate(dtype: dtype, headDimension: headDimension, headCount: attention.headCount)
+                ? Kernels.normalizeAndRotate(headDimension: headDimension, headCount: attention.headCount)
                 : nil,
-            attend: includesAttentionKernel ? Kernels.attention(dtype: dtype, headDimension: headDimension) : nil,
+            attend: includesAttentionKernel ? Kernels.attention(headDimension: headDimension) : nil,
             normalizeAndRotateInputs: [
                 queryNorm.weight, keyNorm.weight, MLXArray(queryNorm.eps),
                 MLXArray(UInt32(headDimension)), MLXArray(Foundation.log2(ropeBase))
@@ -78,22 +81,34 @@ struct CohereTranscribe2FusedEncoderAttention {
         )
     }
 
-    /// Whether the norm and RoPE kernel rounds exactly like MLX's RMSNorm
-    /// and RoPE here. MLX builds those kernels ahead of time with fast math
-    /// and compiles custom kernels without it, in Metal 3.2 or later from
-    /// macOS 15 and in Metal 3.1 below (`get_metal_version`). The kernel's
-    /// helpers select fast math with `#pragma METAL fp math_mode`, the
-    /// pragma form of macOS 15's `MTLMathMode`, and include it only from
-    /// Metal 3.2 on, so that an older compiler never has to parse it.
-    /// Without it, a small fraction of the normalized and rotated values
-    /// (about 0.02-0.2%) differ from MLX's by one rounding step, so below
-    /// macOS 15 the encoder runs MLX's norm and RoPE instead.
-    static var normalizesWithMLXRounding: Bool {
-        if #available(macOS 15, *) {
-            return true
-        }
-        return false
-    }
+    /// Metal 3.2 can select fast math, but its JIT and MLX's precompiled
+    /// kernels can still contract operations differently. Check one standard
+    /// projection once per process. Nonzero positions exercise the rotation,
+    /// which a compile check with zero inputs cannot distinguish.
+    static let normalizesWithMLXRounding: Bool = {
+        guard #available(macOS 15, *) else { return false }
+        let heads = 8, dimension = 160, length = 64
+        let eps: Float = 1e-6
+        let base: Float = 10_000
+        let weight = (1 + 0.2 * MLXRandom.normal([dimension], key: MLXRandom.key(7))).asType(.float16)
+        let input = (3 * MLXRandom.normal([1, length, heads * dimension], key: MLXRandom.key(1))).asType(.float16)
+        let kernel = Kernels.normalizeAndRotate(headDimension: dimension, headCount: heads)
+        let normalized = MLXFast.rmsNorm(
+            input.reshaped([1, length, heads, dimension]), weight: weight, eps: eps
+        )
+        let reference = RoPE(dimensions: dimension, traditional: false, base: base)(
+            normalized.transposed(0, 2, 1, 3), offset: 0
+        )
+        let outputs = kernel(
+            [input, input, weight, weight, MLXArray(eps), MLXArray(UInt32(dimension)), MLXArray(Foundation.log2(base))],
+            grid: (length * 2 * heads * 32, 1, 1),
+            threadGroup: (32 * Kernels.rowsPerNormGroup, 1, 1),
+            outputShapes: [reference.shape, reference.shape], outputDTypes: [.float16, .float16]
+        )
+        let matches = outputs.map { arrayEqual($0, reference) }
+        guard (try? CohereTranscribe2ModelLoader.evaluateCatchingErrors(matches)) != nil else { return false }
+        return matches.allSatisfy { $0.item(Bool.self) }
+    }()
 
     private typealias Kernels = CohereTranscribe2EncoderAttentionKernels
 
@@ -150,10 +165,6 @@ struct CohereTranscribe2FusedEncoderAttention {
 }
 
 enum CohereTranscribe2EncoderAttentionKernels {
-    static func supports(_ dtype: DType) -> Bool {
-        typeNames(dtype) != nil
-    }
-
     /// Norm-and-RoPE rows (one head of one token) per threadgroup, one per SIMD group.
     static let rowsPerNormGroup = 4
 
@@ -162,10 +173,9 @@ enum CohereTranscribe2EncoderAttentionKernels {
     /// partial sums, rounding points, fast-math arithmetic (from Metal 3.2;
     /// see ``CohereTranscribe2FusedEncoderAttention/normalizesWithMLXRounding``)
     /// and runtime divisors, so the compiler emits the same arithmetic.
-    static func normalizeAndRotate(dtype: DType, headDimension: Int, headCount: Int) -> MLXFast.MLXFastKernel {
+    static func normalizeAndRotate(headDimension: Int, headCount: Int) -> MLXFast.MLXFastKernel {
         kernel(
             name: "ct2_encoder_qk_norm_rope",
-            dtype: dtype,
             constants: [("D", headDimension), ("H", headCount), ("ROWS", rowsPerNormGroup)],
             inputNames: ["queries", "keys", "q_norm_w", "k_norm_w", "eps", "head_dim", "log2_base"],
             outputNames: ["q", "k"],
@@ -204,12 +214,10 @@ enum CohereTranscribe2EncoderAttentionKernels {
     // at a time, `S = Q Kᵀ` and `O += P V` on 8x8 SIMD-group matrices with
     // float accumulators, and an online base-2 softmax with four lanes per
     // row. Here the query block is staged through threadgroup memory (zero past
-    // the end), the head dimension is any multiple of 8 up to 160, and
-    // bfloat16 inputs use float matrices.
-    static func attention(dtype: DType, headDimension: Int) -> MLXFast.MLXFastKernel {
+    // the end) and the head dimension is any multiple of 8 up to 160.
+    static func attention(headDimension: Int) -> MLXFast.MLXFastKernel {
         kernel(
             name: "ct2_encoder_attention",
-            dtype: dtype,
             constants: [("D", headDimension), ("SIMDS", attentionSimdGroups)],
             inputNames: ["q", "k", "v", "scale_log2"],
             outputNames: ["out"],
@@ -350,30 +358,18 @@ enum CohereTranscribe2EncoderAttentionKernels {
         )
     }
 
-    /// MLX's Metal name for `dtype`, and the type the attention kernel's
-    /// matrices use for it.
-    private static func typeNames(_ dtype: DType) -> (element: String, matrix: String)? {
-        switch dtype {
-        case .float16: ("float16_t", "half")
-        case .bfloat16: ("bfloat16_t", "float")
-        default: nil
-        }
-    }
-
     /// Sizes and types are compiled in; the name lists them because MLX
     /// caches one pipeline per name.
     private static func kernel(
         name: String,
-        dtype: DType,
         constants: [(String, Int)],
         inputNames: [String],
         outputNames: [String],
         body: String
     ) -> MLXFast.MLXFastKernel {
-        let types = typeNames(dtype)!
-        let declarations = ["typedef \(types.element) T;", "typedef \(types.matrix) F;"]
+        let declarations = ["typedef float16_t T;", "typedef half F;"]
             + constants.map { "constexpr int \($0.0) = \($0.1);" }
-        let suffix = ([types.element] + constants.map { String($0.1) }).joined(separator: "_")
+        let suffix = (["float16_t"] + constants.map { String($0.1) }).joined(separator: "_")
         return MLXFast.metalKernel(
             name: "\(name)_\(suffix)",
             inputNames: inputNames,

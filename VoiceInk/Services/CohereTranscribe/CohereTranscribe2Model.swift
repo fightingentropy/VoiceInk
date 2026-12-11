@@ -1096,8 +1096,8 @@ struct CohereTranscribe2KernelPolicy: Equatable, Sendable {
     /// Whether the encoder's query and key norms and RoPE may run as one
     /// kernel. It is only built where it rounds like MLX's operations
     /// (``CohereTranscribe2FusedEncoderAttention/normalizesWithMLXRounding``,
-    /// macOS 15 or later); false gives the attention kernel MLX's norms and
-    /// RoPE, as below macOS 15.
+    /// checked at runtime on macOS 15 or later). Otherwise MLX handles
+    /// the norms and RoPE. Bfloat16 always uses MLX for both operations.
     var fusesEncoderNormsAndRoPE: Bool
     /// Whether to load as for a GPU where MLX multiplies on neural
     /// accelerators (``CohereTranscribe2ModelLoader/gpuHasNeuralAccelerators``):

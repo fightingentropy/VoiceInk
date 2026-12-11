@@ -334,7 +334,8 @@ extension CohereTranscribe2FoundationTests {
             let model = try Loader.loadModel(config: config, from: directory, encoderDType: encoderDType, kernelPolicy: policy)
 
             let gemm = loadCase.bits == 8 && Loader.usesEncoderGEMM && !policy.neuralAccelerators
-            let fusesNormsAndRoPE = policy.fusesEncoderNormsAndRoPE
+            let usesHalf = encoderDType == .float16
+            let fusesNormsAndRoPE = usesHalf && policy.fusesEncoderNormsAndRoPE
                 && CohereTranscribe2FusedEncoderAttention.normalizesWithMLXRounding
             #expect(model.fastPaths == CohereTranscribe2FastPaths(
                 fusedDecoderLayers: 0,
@@ -345,7 +346,7 @@ extension CohereTranscribe2FoundationTests {
                 gemmEncoderProjections: gemm ? 24 : 0,
                 encoderProjections: 24,
                 fusedNormRoPEEncoderLayers: fusesNormsAndRoPE ? 2 : 0,
-                fusedAttentionEncoderLayers: policy.neuralAccelerators ? 0 : 2,
+                fusedAttentionEncoderLayers: usesHalf && !policy.neuralAccelerators ? 2 : 0,
                 fusedDepthwiseEncoderLayers: 2,
                 quantizedPointwiseConvolutions: loadCase.bits == 8 ? 4 : 0,
                 pointwiseConvolutions: 4,
@@ -467,9 +468,14 @@ extension CohereTranscribe2FoundationTests {
             #expect(model.failedKernels.isEmpty)
             #expect(model.fastPaths.fusedDecoderLayers == 2)
             let usedFamilies = CohereTranscribe2KernelFamily.allCases.filter { !model.kernelCheck($0).isEmpty }
-            // Only the encoder GEMM stays out, where MLX multiplies on neural accelerators.
+            let policy = CohereTranscribe2KernelPolicy.detected
             #expect(usedFamilies == CohereTranscribe2KernelFamily.allCases.filter {
-                $0 != .encoderProjections || Loader.usesEncoderGEMM
+                switch $0 {
+                case .encoderProjections: Loader.usesEncoderGEMM
+                case .encoderAttention:
+                    Loader.encoderDType == .float16 && (!policy.neuralAccelerators || policy.fusesEncoderNormsAndRoPE)
+                default: true
+                }
             })
             guard usedFamilies.contains(family) else { return }
 

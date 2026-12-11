@@ -631,8 +631,8 @@ struct CohereTranscribe2FoundationTests {
         return attention
     }
 
-    /// From macOS 15, where MLX compiles custom kernels in Metal 3.2 and the
-    /// kernel can select MLX's fast math. Below that it is not built.
+    /// The norm and rotation kernel is enabled only when the device probe
+    /// agrees with MLX. Check the other shapes with independent inputs.
     @Test
     func fusedEncoderQueryKeyNormsAndRoPEAreBitIdenticalToMLX() throws {
         let normalizes = CohereTranscribe2FusedEncoderAttention.normalizesWithMLXRounding
@@ -641,7 +641,12 @@ struct CohereTranscribe2FoundationTests {
         for (headCount, headDimension) in [(8, 160), (8, 96), (3, 96)] {
             for dtype in [DType.float16, .bfloat16] {
                 let attention = try encoderAttention(headCount: headCount, headDimension: headDimension, dtype: dtype)
-                let fused = try #require(CohereTranscribe2FusedEncoderAttention.make(attention: attention))
+                let candidate = CohereTranscribe2FusedEncoderAttention.make(attention: attention)
+                if dtype == .bfloat16 {
+                    #expect(candidate == nil)
+                    continue
+                }
+                let fused = try #require(candidate)
                 #expect(fused.fusesNormsAndRoPE == normalizes && fused.fusesAttention)
                 // Without the attention kernel, only the norm and RoPE kernel
                 // remains, where it is built; without that, only attention.
@@ -687,49 +692,50 @@ struct CohereTranscribe2FoundationTests {
     @Test
     func fusedEncoderAttentionIsAsAccurateAsMLXAttention() throws {
         for (headCount, headDimension) in [(8, 160), (3, 96)] {
-            for dtype in [DType.float16, .bfloat16] {
-                let attention = try encoderAttention(headCount: headCount, headDimension: headDimension, dtype: dtype)
-                let fused = try #require(CohereTranscribe2FusedEncoderAttention.make(attention: attention))
-                // Lengths around the 32-query blocks and 16-key tiles.
-                for (batch, length) in [(1, 1), (2, 7), (1, 16), (2, 33), (1, 100)] {
-                    let width = headCount * headDimension
-                    let queries = (MLXRandom.normal([batch, headCount, length, headDimension], key: MLXRandom.key(3)) * 1.5)
-                        .asType(dtype)
-                    let keys = (MLXRandom.normal([batch, headCount, length, headDimension], key: MLXRandom.key(4)) * 1.5)
-                        .asType(dtype)
-                    let values = (MLXRandom.normal([batch, length, width], key: MLXRandom.key(5)) * 2).asType(dtype)
-                    let splitValues = values.reshaped([batch, length, headCount, headDimension]).transposed(0, 2, 1, 3)
-                    func merged(_ heads: MLXArray) -> MLXArray {
-                        heads.transposed(0, 2, 1, 3).reshaped([batch, length, width])
-                    }
-                    let scores = matmul(queries.asType(.float32), keys.asType(.float32).transposed(0, 1, 3, 2))
-                    let expected = merged(matmul(softmax(scores * attention.scale, axis: -1), splitValues.asType(.float32)))
-                    let mlx = merged(MLXFast.scaledDotProductAttention(
-                        queries: queries, keys: keys, values: splitValues, scale: attention.scale, mask: .none
-                    ))
-
-                    let attended = try #require(fused.attention(queries: queries, keys: keys, values: values))
-
-                    let label = "\(headCount)x\(headDimension), \(dtype), \(batch)x\(length)"
-                    #expect(attended.dtype == dtype, "\(label)")
-                    #expect(attended.shape == [batch, length, width], "\(label)")
-                    let error = abs(attended.asType(.float32) - expected).max().item(Float.self)
-                    let mlxError = abs(mlx.asType(.float32) - expected).max().item(Float.self)
-                    // Within MLX's own error, or one rounding step of the largest output.
-                    let step = abs(expected).max().item(Float.self) * (dtype == .float16 ? 0x1p-10 : 0x1p-7)
-                    #expect(error <= max(mlxError, step), "\(label): \(error) vs MLX \(mlxError)")
+            let dtype = DType.float16
+            let attention = try encoderAttention(headCount: headCount, headDimension: headDimension, dtype: dtype)
+            let fused = try #require(CohereTranscribe2FusedEncoderAttention.make(attention: attention))
+            // Lengths around the 32-query blocks and 16-key tiles.
+            for (batch, length) in [(1, 1), (2, 7), (1, 16), (2, 33), (1, 100)] {
+                let width = headCount * headDimension
+                let queries = (MLXRandom.normal([batch, headCount, length, headDimension], key: MLXRandom.key(3)) * 1.5)
+                    .asType(dtype)
+                let keys = (MLXRandom.normal([batch, headCount, length, headDimension], key: MLXRandom.key(4)) * 1.5)
+                    .asType(dtype)
+                let values = (MLXRandom.normal([batch, length, width], key: MLXRandom.key(5)) * 2).asType(dtype)
+                let splitValues = values.reshaped([batch, length, headCount, headDimension]).transposed(0, 2, 1, 3)
+                func merged(_ heads: MLXArray) -> MLXArray {
+                    heads.transposed(0, 2, 1, 3).reshaped([batch, length, width])
                 }
+                let scores = matmul(queries.asType(.float32), keys.asType(.float32).transposed(0, 1, 3, 2))
+                let expected = merged(matmul(softmax(scores * attention.scale, axis: -1), splitValues.asType(.float32)))
+                let mlx = merged(MLXFast.scaledDotProductAttention(
+                    queries: queries, keys: keys, values: splitValues, scale: attention.scale, mask: .none
+                ))
+
+                let attended = try #require(fused.attention(queries: queries, keys: keys, values: values))
+                #expect(isFinite(attended).all().item(Bool.self))
+
+                let label = "\(headCount)x\(headDimension), \(dtype), \(batch)x\(length)"
+                #expect(attended.dtype == dtype, "\(label)")
+                #expect(attended.shape == [batch, length, width], "\(label)")
+                let error = abs(attended.asType(.float32) - expected).max().item(Float.self)
+                let mlxError = abs(mlx.asType(.float32) - expected).max().item(Float.self)
+                // Within MLX's own error, or one rounding step of the largest output.
+                let step = abs(expected).max().item(Float.self) * 0x1p-10
+                #expect(error <= max(mlxError, step), "\(label): \(error) vs MLX \(mlxError)")
             }
         }
     }
 
-    /// Below macOS 15 the norm and RoPE kernel is not built, and the
-    /// attention kernel takes MLX's normalized and rotated queries and keys
+    /// With rotation fusion off, the float16 attention kernel takes MLX's
+    /// normalized and rotated queries and keys
     /// (`CohereTranscribe2KernelPolicy.fusesEncoderNormsAndRoPE` false runs
     /// that here). Encoder self-attention then stays as accurate as its
     /// unfused path, MLX's attention after the same norms and RoPE, and where
     /// the norm and RoPE kernel is built (bit-identical to MLX's operations)
-    /// it gives exactly what both kernels together give.
+    /// it gives exactly what both kernels together give. Bfloat16 stays
+    /// on MLX, including the 2x7 input that produced non-finite attention.
     @Test
     func attentionKernelAfterMLXNormsAndRoPEIsAsAccurateAsTheUnfusedPath() throws {
         let normalizes = CohereTranscribe2FusedEncoderAttention.normalizesWithMLXRounding
@@ -737,11 +743,13 @@ struct CohereTranscribe2FoundationTests {
             for dtype in [DType.float16, .bfloat16] {
                 let unfused = try encoderAttention(headCount: headCount, headDimension: headDimension, dtype: dtype)
                 let fused = try encoderAttention(headCount: headCount, headDimension: headDimension, dtype: dtype)
-                #expect(fused.prepareFusedEncoderAttention(includesNormsAndRoPE: false))
-                #expect(!fused.fusesEncoderNormsAndRoPE && fused.fusesEncoderAttention)
+                let usesKernel = dtype == .float16
+                #expect(fused.prepareFusedEncoderAttention(includesNormsAndRoPE: false) == usesKernel)
+                #expect(!fused.fusesEncoderNormsAndRoPE && fused.fusesEncoderAttention == usesKernel)
                 let bothKernels = try encoderAttention(headCount: headCount, headDimension: headDimension, dtype: dtype)
-                #expect(bothKernels.prepareFusedEncoderAttention())
-                #expect(bothKernels.fusesEncoderNormsAndRoPE == normalizes && bothKernels.fusesEncoderAttention)
+                #expect(bothKernels.prepareFusedEncoderAttention() == usesKernel)
+                #expect(bothKernels.fusesEncoderNormsAndRoPE == (normalizes && usesKernel))
+                #expect(bothKernels.fusesEncoderAttention == usesKernel)
                 let rope = RoPE(dimensions: headDimension, traditional: false, base: 10_000)
                 for (batch, length) in [(1, 1), (2, 7), (1, 16), (2, 33), (1, 100)] {
                     let width = headCount * headDimension
@@ -775,11 +783,12 @@ struct CohereTranscribe2FoundationTests {
                     // Within MLX's own error, or one rounding step of the largest output.
                     let step = abs(expected).max().item(Float.self) * (dtype == .float16 ? 0x1p-10 : 0x1p-7)
                     #expect(error <= max(mlxError, step), "\(label): \(error) vs MLX \(mlxError)")
-                    if normalizes {
-                        let both = bothKernels.encoderSelfAttention(
-                            queries: projections[0], keys: projections[1], values: projections[2]
-                        )
-                        #expect(arrayEqual(attended, both).item(Bool.self), "\(label)")
+                    let both = bothKernels.encoderSelfAttention(
+                        queries: projections[0], keys: projections[1], values: projections[2]
+                    )
+                    #expect(arrayEqual(attended, both).item(Bool.self), "\(label)")
+                    if !usesKernel {
+                        #expect(isFinite(both).all().item(Bool.self) && arrayEqual(both, mlx).item(Bool.self), "\(label)")
                     }
                 }
             }
@@ -1091,8 +1100,8 @@ struct CohereTranscribe2FoundationTests {
 
             for fusedAttention in [false, true] {
                 if fusedAttention {
-                    #expect(regular.encoder.layers[0].self_attn.prepareFusedEncoderAttention())
-                    #expect(kernel.encoder.layers[0].self_attn.prepareFusedEncoderAttention())
+                    #expect(regular.encoder.layers[0].self_attn.prepareFusedEncoderAttention() == (dtype == .float16))
+                    #expect(kernel.encoder.layers[0].self_attn.prepareFusedEncoderAttention() == (dtype == .float16))
                 }
                 for length in [37, 53] {
                     let x = MLXRandom.normal([1, length, config.encoder.hiddenSize], key: MLXRandom.key(99))
