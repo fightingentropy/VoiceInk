@@ -36,7 +36,7 @@ class HotkeyManager: ObservableObject {
     private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "HotkeyManager")
     private var engine: VoiceInkEngine
     private var recorderUIManager: RecorderUIManager
-    private var miniRecorderShortcutManager: MiniRecorderShortcutManager
+    private var miniRecorderShortcutManager: MiniRecorderShortcutManager?
 
     // MARK: - Helper Properties
     private var canProcessHotkeyAction: Bool {
@@ -113,6 +113,9 @@ class HotkeyManager: ObservableObject {
 
         self.engine = engine
         self.recorderUIManager = recorderUIManager
+
+        // Snapshot tests construct the real UI but must leave global shortcuts alone.
+        guard !KeychainService.isHostingTests() else { return }
         self.miniRecorderShortcutManager = MiniRecorderShortcutManager(engine: engine, recorderUIManager: recorderUIManager)
 
         KeyboardShortcuts.setShortcut(nil, for: .pasteLastTranscription)
@@ -126,6 +129,7 @@ class HotkeyManager: ObservableObject {
     }
     
     private func setupHotkeyMonitoring() {
+        guard !KeychainService.isHostingTests() else { return }
         removeAllMonitoring()
         
         setupModifierKeyMonitoring()

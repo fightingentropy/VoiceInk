@@ -5,11 +5,22 @@
 //  Created by Prakash Joshi on 15/10/2024.
 //
 
+import AppKit
 import Foundation
 import Testing
 @testable import VoiceInk
 
 struct VoiceInkTests {
+
+    @MainActor
+    @Test func ordinaryTestHostRunsWithoutAppWindows() {
+        guard (ProcessInfo.processInfo.environment["VOICEINK_SNAPSHOT_DIR"] ?? "").isEmpty else { return }
+
+        let app = NSApplication.shared
+        #expect(app.activationPolicy() == .accessory)
+        #expect(app.mainWindow == nil)
+        #expect(!app.windows.contains { $0.isVisible })
+    }
 
     @Test func removedMiddleClickPreferencesAreCleared() {
         let suiteName = "VoiceInkTests.middleClickMigration.\(UUID().uuidString)"

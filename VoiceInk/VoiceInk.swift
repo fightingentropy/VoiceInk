@@ -6,6 +6,23 @@ import AppIntents
 import Security
 
 @main
+enum VoiceInkMain {
+    @MainActor
+    static func main() {
+        // XCTest needs the AppKit event loop. Starting the SwiftUI app would also
+        // open windows, create a status item and listen for the user's shortcuts.
+        // Only the opt-in snapshot suite needs the real window.
+        if KeychainService.isHostingTests(),
+           (ProcessInfo.processInfo.environment["VOICEINK_SNAPSHOT_DIR"] ?? "").isEmpty {
+            AppDefaults.registerDefaults(clearingRemovedValues: false)
+            NSApplication.shared.run()
+            return
+        }
+
+        VoiceInkApp.main()
+    }
+}
+
 struct VoiceInkApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     let container: ModelContainer

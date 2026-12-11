@@ -17,6 +17,9 @@ final class NotificationManager {
         duration: TimeInterval = 3.0,
         onTap: (() -> Void)? = nil
     ) {
+        // Tests can exercise error paths directly, without launching the UI.
+        guard !KeychainService.isHostingTests() else { return }
+
         dismissTimer?.invalidate()
         dismissTimer = nil
 
