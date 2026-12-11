@@ -22,3 +22,11 @@ jobs:
         run: xcodebuild -version
       - name: Run mandatory checks
         run: make check
+      - name: Show failed test assertions
+        if: failure()
+        run: |
+          for result in .codex-build/check/Logs/Test/*.xcresult; do
+            [ -d "$result" ] || continue
+            xcrun xcresulttool get test-results summary --path "$result" |
+              jq -r '.testFailures[] | [.testIdentifierString, .failureText] | @tsv'
+          done

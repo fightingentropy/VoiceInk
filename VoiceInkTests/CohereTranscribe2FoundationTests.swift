@@ -672,8 +672,13 @@ struct CohereTranscribe2FoundationTests {
                     #expect((rotated != nil) == normalizes, "\(label)")
                     guard case let (fusedQueries, fusedKeys)? = rotated else { continue }
                     #expect(fusedQueries.shape == [batch, headCount, length, headDimension], "\(label)")
-                    #expect(arrayEqual(fusedQueries, expected(queries, attention.q_norm!)).item(Bool.self), "\(label)")
-                    #expect(arrayEqual(fusedKeys, expected(keys, attention.k_norm!)).item(Bool.self), "\(label)")
+                    for (name, output, reference) in [
+                        ("queries", fusedQueries, expected(queries, attention.q_norm!)),
+                        ("keys", fusedKeys, expected(keys, attention.k_norm!))
+                    ] {
+                        let error = abs(output.asType(.float32) - reference.asType(.float32)).max().item(Float.self)
+                        #expect(error == 0, "\(label), \(name): max error \(error)")
+                    }
                 }
             }
         }
