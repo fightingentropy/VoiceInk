@@ -1,5 +1,6 @@
 import Foundation
 import MLX
+import MLXNN
 import Testing
 @testable import VoiceInk
 
@@ -349,43 +350,899 @@ struct CohereTranscribe2FoundationTests {
                 "depthwise": MLXArray.zeros([1280, 1, 9]),
                 "conv2d": MLXArray.zeros([256, 1, 3, 3]),
                 "matching": MLXArray.zeros([1280, 9, 1]),
-                "linear": MLXArray.zeros([4, 8])
+                "linear": MLXArray.zeros([4, 8]),
+                "pointwise": MLXArray.zeros([8, 4, 1])
             ],
             expectedShapes: [
                 "depthwise": [1280, 9, 1],
                 "conv2d": [256, 3, 3, 1],
                 "matching": [1280, 9, 1],
-                "linear": [4, 8]
+                "linear": [4, 8],
+                "pointwise": [8, 4]
             ]
         )
         #expect(converted["depthwise"]?.shape == [1280, 9, 1])
         #expect(converted["conv2d"]?.shape == [256, 3, 3, 1])
         #expect(converted["matching"]?.shape == [1280, 9, 1])
         #expect(converted["linear"]?.shape == [4, 8])
+        // A kernel-size-1 convolution loaded into a `Linear` layer.
+        #expect(converted["pointwise"]?.shape == [8, 4])
     }
 
     @Test
-    func kvCacheGrowsInStepsAndResetsWithoutReallocating() {
+    func batchNormFoldsInFloat32AndTheRestOfTheEncoderBecomesHalfPrecision() throws {
+        let module = "encoder.layers.0.conv."
+        func bfloat16(_ values: [Float], _ shape: [Int]) -> MLXArray {
+            MLXArray(values, shape).asType(.bfloat16)
+        }
+        let checkpoint = [
+            module + "depthwise_conv.weight": bfloat16([1, 2, 3, 4], [2, 2, 1]),
+            module + "depthwise_conv.bias": bfloat16([1, -1], [2]),
+            module + "norm.weight": bfloat16([2, 4], [2]),
+            module + "norm.bias": bfloat16([0.5, 0], [2]),
+            module + "norm.running_mean": bfloat16([1, 1], [2]),
+            module + "norm.running_var": bfloat16([1, 4], [2]),
+            module + "pointwise_conv1.weight": bfloat16([1, 2], [2, 1, 1]),
+            "encoder.layers.0.feed_forward1.up_proj.weight": MLXArray.zeros([2, 2], dtype: .uint32),
+            "encoder.layers.0.feed_forward1.up_proj.scales": bfloat16([1, 2], [2, 1]),
+            "decoder.norm.weight": bfloat16([1, 1], [2])
+        ]
+        let weights = CohereTranscribe2ModelLoader.castingEncoderTensors(
+            try CohereTranscribe2ModelLoader.foldingBatchNorms(checkpoint),
+            to: .float16
+        )
+
+        // scale = gamma / sqrt(variance + eps) = 2 for both channels.
+        let foldedWeight = weights[module + "depthwise_conv.weight"]!
+        let foldedBias = weights[module + "depthwise_conv.bias"]!
+        #expect(foldedWeight.dtype == .float32)
+        #expect(foldedBias.dtype == .float32)
+        #expect(abs(foldedWeight - MLXArray([2, 4, 6, 8] as [Float], [2, 2, 1])).max().item(Float.self) < 1e-4)
+        #expect(abs(foldedBias - MLXArray([0.5, -4] as [Float])).max().item(Float.self) < 1e-4)
+        #expect(!weights.keys.contains { $0.hasPrefix(module + "norm.") })
+
+        #expect(weights[module + "pointwise_conv1.weight"]?.dtype == .float16)
+        #expect(weights["encoder.layers.0.feed_forward1.up_proj.scales"]?.dtype == .float16)
+        #expect(weights["encoder.layers.0.feed_forward1.up_proj.weight"]?.dtype == .uint32)
+        #expect(weights["decoder.norm.weight"]?.dtype == .bfloat16)
+
+        // A missing statistic, or one that doesn't fit the channels, is an
+        // error, not a model without its BatchNorm or a failed broadcast.
+        var missing = checkpoint
+        missing.removeValue(forKey: module + "norm.running_var")
+        var mismatched = checkpoint
+        mismatched[module + "norm.running_var"] = bfloat16([1, 4, 1], [3])
+        for damaged in [missing, mismatched] {
+            #expect(throws: CohereTranscribe2LoaderError.self) {
+                try CohereTranscribe2ModelLoader.foldingBatchNorms(damaged)
+            }
+        }
+    }
+
+    @Test
+    func subnormalScaleCheckPassesWhenTheScalesAreNormal() {
+        // 2^-16 is a normal bfloat16 and float32 number, so every GPU passes
+        // these; float16 passes where the GPU keeps subnormals (Apple M4 Pro).
+        #expect(CohereTranscribe2ModelLoader.quantizedProductsKeepSubnormalScales(dtype: .bfloat16))
+        #expect(CohereTranscribe2ModelLoader.quantizedProductsKeepSubnormalScales(dtype: .float32))
+        // The encoder GEMM builds and runs here; the loader leaves it out
+        // only where MLX multiplies on neural accelerators.
+        #expect(CohereTranscribe2ModelLoader.checkSubnormalScales(dtype: .bfloat16, includesEncoderGEMM: true).gemmRuns)
+        #expect(!CohereTranscribe2ModelLoader.checkSubnormalScales(dtype: .bfloat16, includesEncoderGEMM: false).gemmRuns)
+        #expect(CohereTranscribe2ModelLoader.usesEncoderGEMM == !CohereTranscribe2ModelLoader.gpuHasNeuralAccelerators)
+    }
+
+    /// MLX's `is_nax_available()` test of the Metal architecture name: GPU
+    /// generation 17 or later (M5), 18 or later for phone GPUs.
+    @Test
+    func neuralAcceleratorsFollowMLXsGenerationTest() {
+        let expectations: [(String, Bool)] = [
+            ("applegpu_g13g", false), ("applegpu_g15s", false), ("applegpu_g16s", false), ("applegpu_g17s", true),
+            ("applegpu_g17g", true), ("applegpu_g17p", false), ("applegpu_g18p", true), ("applegpu_g20d", true),
+            ("", false), ("g7", false), ("Unknown", false)
+        ]
+        for (architecture, expected) in expectations {
+            #expect(
+                CohereTranscribe2ModelLoader.architectureHasNeuralAccelerators(architecture) == expected, "\(architecture)"
+            )
+        }
+        // MLX only routes to them from macOS 26.2.
+        if #unavailable(macOS 26.2) {
+            #expect(!CohereTranscribe2ModelLoader.gpuHasNeuralAccelerators)
+        }
+    }
+
+    /// MLX builds custom kernels when they are first evaluated; a kernel that
+    /// fails there must throw instead of ending the process, and MLX must
+    /// keep working afterwards (the loader then uses MLX's operations).
+    @Test
+    func kernelFailuresAreCaughtAndMLXKeepsWorking() throws {
+        let x = MLXArray.arange(64).asType(.float32)
+        let broken = MLXFast.metalKernel(
+            name: "cohere_transcribe2_test_broken_\(UUID().uuidString.prefix(8))",
+            inputNames: ["x"],
+            outputNames: ["y"],
+            source: "#error \"deliberately broken\""
+        )
+        let notBuilt = broken([x], grid: (64, 1, 1), threadGroup: (64, 1, 1), outputShapes: [[64]], outputDTypes: [.float32])
+        #expect(throws: (any Error).self) {
+            try CohereTranscribe2ModelLoader.evaluateCatchingErrors(notBuilt)
+        }
+
+        let doubled = MLXFast.metalKernel(
+            name: "cohere_transcribe2_test_doubled",
+            inputNames: ["x"],
+            outputNames: ["y"],
+            source: "y[thread_position_in_grid.x] = 2 * x[thread_position_in_grid.x];"
+        )
+        // More threads per threadgroup than any Apple GPU runs.
+        let oversized = doubled(
+            [MLXArray.zeros([2048])], grid: (2048, 1, 1), threadGroup: (2048, 1, 1),
+            outputShapes: [[2048]], outputDTypes: [.float32]
+        )
+        #expect(throws: (any Error).self) {
+            try CohereTranscribe2ModelLoader.evaluateCatchingErrors(oversized)
+        }
+
+        let fine = doubled([x], grid: (64, 1, 1), threadGroup: (64, 1, 1), outputShapes: [[64]], outputDTypes: [.float32])[0]
+        try CohereTranscribe2ModelLoader.evaluateCatchingErrors([fine, matmul(x.reshaped([8, 8]), x.reshaped([8, 8]))])
+        #expect(fine.sum().item(Float.self) == 2 * 63 * 64 / 2)
+        #expect((x + 1).sum().item(Float.self) == 64 * 65 / 2)
+    }
+
+    @Test
+    func loadedEncoderRunsInItsDTypeAndReportsNonFiniteOutput() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cohere2-tiny-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let config = try Self.tinyConfig()
+        try Self.writeTinyCheckpoint(config: config, to: directory)
+        let model = try CohereTranscribe2ModelLoader.loadModel(config: config, from: directory)
+
+        // No encoder tensor misses the cast; the folded depthwise convolution
+        // stays float32 and the decoder keeps the checkpoint's bfloat16.
+        let encoderDType = CohereTranscribe2ModelLoader.encoderDType ?? .bfloat16
+        for (key, value) in model.encoder.parameters().flattened() where value.dtype != .uint32 {
+            #expect(value.dtype == (key.contains(".depthwise_conv.") ? .float32 : encoderDType), "\(key)")
+        }
+        for (key, value) in model.decoder.parameters().flattened() where value.dtype != .uint32 {
+            #expect(value.dtype == .bfloat16, "\(key)")
+        }
+
+        // 200 frames encode to 25 steps.
+        let frames = 200
+        let features = MLXRandom.normal([1, frames, config.encoder.melBinCount], key: MLXRandom.key(1))
+        let encoded = model.encoder(features.asType(model.computeDType), validFrameCount: frames)
+        let encodedInFloat32 = model.encoder(features, validFrameCount: frames)
+        #expect(encoded.dtype == encoderDType)
+        #expect(encodedInFloat32.dtype == .float32)
+        let difference = abs(encoded.asType(.float32) - encodedInFloat32).max().item(Float.self)
+        #expect(difference < 0.05 * abs(encodedInFloat32).max().item(Float.self))
+
+        func encoderOutputIsFinite(_ features: MLXArray, encoderDType: DType? = nil) -> Bool {
+            model.prepareDecoderState(
+                features: features,
+                validFrameCount: frames,
+                selfAttentionCaches: model.makeSelfAttentionCaches(),
+                encoderDType: encoderDType
+            ).encoderOutputIsFinite.item(Bool.self)
+        }
+        #expect(encoderOutputIsFinite(features))
+        // Features beyond float16's range overflow a float16 encoder, not
+        // float32 activations.
+        let overflowing = features * 1e5
+        if encoderDType == .float16 {
+            #expect(!encoderOutputIsFinite(overflowing))
+        }
+        #expect(encoderOutputIsFinite(overflowing, encoderDType: .float32))
+    }
+
+    @Test
+    func fusedGatedDepthwiseConvolutionMatchesSeparateOps() {
+        // 320 channels leave a partial thread group; 5 steps are fewer than
+        // the kernel, so both edges' zero padding meet.
+        let channels = 320
+        let kernelSize = 9
+        let weight = MLXRandom.normal([channels, kernelSize, 1], key: MLXRandom.key(1)) * 0.3
+        let bias = MLXRandom.normal([channels], key: MLXRandom.key(2)) * 0.1
+        let tolerances: [(DType, Float)] = [(.float32, 1e-4), (.float16, 2e-3), (.bfloat16, 1e-2)]
+        for length in [5, 23] {
+            let source = MLXRandom.normal([2, length, 2 * channels], key: MLXRandom.key(3)) * 2
+            for (dtype, tolerance) in tolerances {
+                let projected = source.asType(dtype)
+                let fused = CohereTranscribe2Convolution.gatedDepthwiseConvolution(
+                    projected, weight: weight, bias: bias
+                )
+
+                // The fallback where the kernel fails to build or run.
+                let unfused = CohereTranscribe2Convolution.unfusedGatedDepthwiseConvolution(
+                    projected, weight: weight, bias: bias
+                )
+
+                let halves = split(projected.asType(.float32), parts: 2, axis: -1)
+                let convolved = conv1d(
+                    halves[0] * sigmoid(halves[1]), weight, padding: kernelSize / 2, groups: channels
+                ) + bias
+                let expected = convolved * sigmoid(convolved)
+
+                for (output, path) in [(fused, "fused"), (unfused, "unfused")] {
+                    #expect(output.dtype == dtype)
+                    #expect(output.shape == [2, length, channels])
+                    let error = (abs(output.asType(.float32) - expected) / (abs(expected) + 1)).max()
+                    #expect(error.item(Float.self) < tolerance, "\(path), \(dtype), \(length) steps")
+                }
+            }
+        }
+    }
+
+    /// Unquantized checkpoints (bfloat16 conversions, original Hugging Face
+    /// weights) keep dense layers in the encoder's shapeless compiled segments.
+    /// Replaying those at longer and shorter lengths than traced must match
+    /// the uncompiled segments. MLX's `Linear` there stopped the app (`addMM`
+    /// cannot infer shapes) or, without a bias, kept the traced length.
+    @Test
+    func compiledEncoderLayerReplaysUnquantizedWeightsAtNewLengths() throws {
+        let config = try JSONDecoder().decode(CohereTranscribe2ModelConfig.self, from: Data(Self.standardConfigJSON.utf8))
+        let layer = CohereTranscribe2EncoderLayer(config: config.encoder)
+        let shapes = layer.parameters().flattened().sorted { $0.0 < $1.0 }
+        var parameters: [String: MLXArray] = [:]
+        for (index, (path, value)) in shapes.enumerated() {
+            let noise = MLXRandom.normal(value.shape, key: MLXRandom.key(UInt64(index)))
+            parameters[path] = path.contains("norm") ? 1 + 0.2 * noise : 0.05 * noise
+        }
+        try layer.update(parameters: ModuleParameters.unflattened(parameters), verify: [.allModelKeysSet, .shapeMismatch])
+        // Compiled graphs capture the weights as they are; the loader evaluates them first too.
+        eval(layer)
+        #expect(!(layer.feed_forward1.down_proj is QuantizedLinear) && layer.feed_forward1.down_proj.bias != nil)
+
+        let hiddenSize = config.encoder.hiddenSize
+        for (index, length) in [12, 29, 10].enumerated() {
+            let x = MLXRandom.normal([1, length, hiddenSize], key: MLXRandom.key(UInt64(200 + index)))
+            let compiled = layer(x, compiled: true)
+            let uncompiled = layer(x, compiled: false)
+            #expect(compiled.shape == [1, length, hiddenSize])
+            #expect(allClose(compiled, uncompiled, rtol: 1e-4, atol: 1e-4).item(Bool.self), "\(length) steps")
+        }
+    }
+
+    /// An encoder self-attention module with per-head norm weights in `dtype`.
+    private func encoderAttention(headCount: Int, headDimension: Int, dtype: DType) throws
+        -> CohereTranscribe2Attention
+    {
+        let attention = CohereTranscribe2Attention(
+            hiddenSize: headCount * headDimension,
+            headCount: headCount,
+            keyValueHeadCount: headCount,
+            headDimension: headDimension,
+            projectionBias: false,
+            outputBias: true,
+            usesQKNorm: true,
+            rmsNormEpsilon: 1e-6,
+            ropeTheta: 10_000
+        )
+        try attention.update(
+            parameters: ModuleParameters.unflattened([
+                "q_norm.weight": (1 + 0.2 * MLXRandom.normal([headDimension], key: MLXRandom.key(7))).asType(dtype),
+                "k_norm.weight": (1 + 0.2 * MLXRandom.normal([headDimension], key: MLXRandom.key(8))).asType(dtype)
+            ]),
+            verify: .none
+        )
+        return attention
+    }
+
+    /// From macOS 15, where MLX compiles custom kernels in Metal 3.2 and the
+    /// kernel can select MLX's fast math. Below that it is not built.
+    @Test
+    func fusedEncoderQueryKeyNormsAndRoPEAreBitIdenticalToMLX() throws {
+        let normalizes = CohereTranscribe2FusedEncoderAttention.normalizesWithMLXRounding
+        // The standard model's and Nano's head dimensions, and an odd head
+        // count that leaves the last threadgroup partly empty.
+        for (headCount, headDimension) in [(8, 160), (8, 96), (3, 96)] {
+            for dtype in [DType.float16, .bfloat16] {
+                let attention = try encoderAttention(headCount: headCount, headDimension: headDimension, dtype: dtype)
+                let fused = try #require(CohereTranscribe2FusedEncoderAttention.make(attention: attention))
+                #expect(fused.fusesNormsAndRoPE == normalizes && fused.fusesAttention)
+                // Without the attention kernel, only the norm and RoPE kernel
+                // remains, where it is built; without that, only attention.
+                let normsOnly = CohereTranscribe2FusedEncoderAttention.make(
+                    attention: attention, includesAttentionKernel: false
+                )
+                #expect((normsOnly != nil) == normalizes && normsOnly?.fusesAttention != true)
+                let attentionOnly = try #require(CohereTranscribe2FusedEncoderAttention.make(
+                    attention: attention, includesNormsAndRoPE: false
+                ))
+                #expect(!attentionOnly.fusesNormsAndRoPE && attentionOnly.fusesAttention)
+                #expect(CohereTranscribe2FusedEncoderAttention.make(
+                    attention: attention, includesNormsAndRoPE: false, includesAttentionKernel: false
+                ) == nil)
+                let rope = RoPE(dimensions: headDimension, traditional: false, base: 10_000)
+                for (batch, length) in [(1, 1), (1, 3), (2, 33), (1, 300)] {
+                    let width = headCount * headDimension
+                    let queries = (MLXRandom.normal([batch, length, width], key: MLXRandom.key(1)) * 3).asType(dtype)
+                    let keys = (MLXRandom.normal([batch, length, width], key: MLXRandom.key(2)) * 2).asType(dtype)
+                    func expected(_ projected: MLXArray, _ norm: RMSNorm) -> MLXArray {
+                        let heads = norm(projected.reshaped([batch, length, headCount, headDimension]))
+                        return rope(heads.transposed(0, 2, 1, 3), offset: 0)
+                    }
+
+                    let rotated = fused.normalizedRotated(queries: queries, keys: keys)
+
+                    let label = "\(headCount)x\(headDimension), \(dtype), \(batch)x\(length)"
+                    #expect((rotated != nil) == normalizes, "\(label)")
+                    guard case let (fusedQueries, fusedKeys)? = rotated else { continue }
+                    #expect(fusedQueries.shape == [batch, headCount, length, headDimension], "\(label)")
+                    #expect(arrayEqual(fusedQueries, expected(queries, attention.q_norm!)).item(Bool.self), "\(label)")
+                    #expect(arrayEqual(fusedKeys, expected(keys, attention.k_norm!)).item(Bool.self), "\(label)")
+                }
+            }
+        }
+    }
+
+    @Test
+    func fusedEncoderAttentionIsAsAccurateAsMLXAttention() throws {
+        for (headCount, headDimension) in [(8, 160), (3, 96)] {
+            for dtype in [DType.float16, .bfloat16] {
+                let attention = try encoderAttention(headCount: headCount, headDimension: headDimension, dtype: dtype)
+                let fused = try #require(CohereTranscribe2FusedEncoderAttention.make(attention: attention))
+                // Lengths around the 32-query blocks and 16-key tiles.
+                for (batch, length) in [(1, 1), (2, 7), (1, 16), (2, 33), (1, 100)] {
+                    let width = headCount * headDimension
+                    let queries = (MLXRandom.normal([batch, headCount, length, headDimension], key: MLXRandom.key(3)) * 1.5)
+                        .asType(dtype)
+                    let keys = (MLXRandom.normal([batch, headCount, length, headDimension], key: MLXRandom.key(4)) * 1.5)
+                        .asType(dtype)
+                    let values = (MLXRandom.normal([batch, length, width], key: MLXRandom.key(5)) * 2).asType(dtype)
+                    let splitValues = values.reshaped([batch, length, headCount, headDimension]).transposed(0, 2, 1, 3)
+                    func merged(_ heads: MLXArray) -> MLXArray {
+                        heads.transposed(0, 2, 1, 3).reshaped([batch, length, width])
+                    }
+                    let scores = matmul(queries.asType(.float32), keys.asType(.float32).transposed(0, 1, 3, 2))
+                    let expected = merged(matmul(softmax(scores * attention.scale, axis: -1), splitValues.asType(.float32)))
+                    let mlx = merged(MLXFast.scaledDotProductAttention(
+                        queries: queries, keys: keys, values: splitValues, scale: attention.scale, mask: .none
+                    ))
+
+                    let attended = try #require(fused.attention(queries: queries, keys: keys, values: values))
+
+                    let label = "\(headCount)x\(headDimension), \(dtype), \(batch)x\(length)"
+                    #expect(attended.dtype == dtype, "\(label)")
+                    #expect(attended.shape == [batch, length, width], "\(label)")
+                    let error = abs(attended.asType(.float32) - expected).max().item(Float.self)
+                    let mlxError = abs(mlx.asType(.float32) - expected).max().item(Float.self)
+                    // Within MLX's own error, or one rounding step of the largest output.
+                    let step = abs(expected).max().item(Float.self) * (dtype == .float16 ? 0x1p-10 : 0x1p-7)
+                    #expect(error <= max(mlxError, step), "\(label): \(error) vs MLX \(mlxError)")
+                }
+            }
+        }
+    }
+
+    /// Below macOS 15 the norm and RoPE kernel is not built, and the
+    /// attention kernel takes MLX's normalized and rotated queries and keys
+    /// (`CohereTranscribe2KernelPolicy.fusesEncoderNormsAndRoPE` false runs
+    /// that here). Encoder self-attention then stays as accurate as its
+    /// unfused path, MLX's attention after the same norms and RoPE, and where
+    /// the norm and RoPE kernel is built (bit-identical to MLX's operations)
+    /// it gives exactly what both kernels together give.
+    @Test
+    func attentionKernelAfterMLXNormsAndRoPEIsAsAccurateAsTheUnfusedPath() throws {
+        let normalizes = CohereTranscribe2FusedEncoderAttention.normalizesWithMLXRounding
+        for (headCount, headDimension) in [(8, 160), (3, 96)] {
+            for dtype in [DType.float16, .bfloat16] {
+                let unfused = try encoderAttention(headCount: headCount, headDimension: headDimension, dtype: dtype)
+                let fused = try encoderAttention(headCount: headCount, headDimension: headDimension, dtype: dtype)
+                #expect(fused.prepareFusedEncoderAttention(includesNormsAndRoPE: false))
+                #expect(!fused.fusesEncoderNormsAndRoPE && fused.fusesEncoderAttention)
+                let bothKernels = try encoderAttention(headCount: headCount, headDimension: headDimension, dtype: dtype)
+                #expect(bothKernels.prepareFusedEncoderAttention())
+                #expect(bothKernels.fusesEncoderNormsAndRoPE == normalizes && bothKernels.fusesEncoderAttention)
+                let rope = RoPE(dimensions: headDimension, traditional: false, base: 10_000)
+                for (batch, length) in [(1, 1), (2, 7), (1, 16), (2, 33), (1, 100)] {
+                    let width = headCount * headDimension
+                    let projections = (0 ..< 3).map {
+                        (MLXRandom.normal([batch, length, width], key: MLXRandom.key(UInt64(30 + $0))) * 2).asType(dtype)
+                    }
+                    func heads(_ projected: MLXArray) -> MLXArray {
+                        projected.reshaped([batch, length, headCount, headDimension]).transposed(0, 2, 1, 3)
+                    }
+                    // MLX's norms and RoPE, as the attention module applies them.
+                    func rotated(_ projected: MLXArray, _ norm: RMSNorm) -> MLXArray {
+                        rope(norm(projected.reshaped([batch, length, headCount, headDimension])).transposed(0, 2, 1, 3), offset: 0)
+                    }
+                    let queries = rotated(projections[0], unfused.q_norm!).asType(.float32)
+                    let keys = rotated(projections[1], unfused.k_norm!).asType(.float32)
+                    let scores = matmul(queries, keys.transposed(0, 1, 3, 2))
+                    let expected = matmul(softmax(scores * unfused.scale, axis: -1), heads(projections[2]).asType(.float32))
+                        .transposed(0, 2, 1, 3).reshaped([batch, length, width])
+
+                    let mlx = unfused.encoderSelfAttention(
+                        queries: projections[0], keys: projections[1], values: projections[2]
+                    )
+                    let attended = fused.encoderSelfAttention(
+                        queries: projections[0], keys: projections[1], values: projections[2]
+                    )
+
+                    let label = "\(headCount)x\(headDimension), \(dtype), \(batch)x\(length)"
+                    #expect(attended.dtype == dtype && attended.shape == [batch, length, width], "\(label)")
+                    let error = abs(attended.asType(.float32) - expected).max().item(Float.self)
+                    let mlxError = abs(mlx.asType(.float32) - expected).max().item(Float.self)
+                    // Within MLX's own error, or one rounding step of the largest output.
+                    let step = abs(expected).max().item(Float.self) * (dtype == .float16 ? 0x1p-10 : 0x1p-7)
+                    #expect(error <= max(mlxError, step), "\(label): \(error) vs MLX \(mlxError)")
+                    if normalizes {
+                        let both = bothKernels.encoderSelfAttention(
+                            queries: projections[0], keys: projections[1], values: projections[2]
+                        )
+                        #expect(arrayEqual(attended, both).item(Bool.self), "\(label)")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    func encoderSelfAttentionMatchesItsUnfusedPath() throws {
+        let attention = try encoderAttention(headCount: 8, headDimension: 160, dtype: .float16)
+        let projections = (0 ..< 3).map {
+            (MLXRandom.normal([1, 45, 1280], key: MLXRandom.key(UInt64(20 + $0))) * 2).asType(.float16)
+        }
+        let unfused = attention.encoderSelfAttention(
+            queries: projections[0], keys: projections[1], values: projections[2]
+        )
+
+        #expect(attention.prepareFusedEncoderAttention())
+        let fused = attention.encoderSelfAttention(
+            queries: projections[0], keys: projections[1], values: projections[2]
+        )
+
+        #expect(fused.shape == [1, 45, 1280])
+        #expect(abs(fused.asType(.float32) - unfused.asType(.float32)).max().item(Float.self) < 0.02)
+        // Float32 inputs (a clip encoded again in float32) take MLX's operations.
+        let float32Projections = projections.map { $0.asType(.float32) }
+        let float32Unfused = try encoderAttention(headCount: 8, headDimension: 160, dtype: .float16)
+            .encoderSelfAttention(queries: float32Projections[0], keys: float32Projections[1], values: float32Projections[2])
+        let float32Output = attention.encoderSelfAttention(
+            queries: float32Projections[0], keys: float32Projections[1], values: float32Projections[2]
+        )
+        #expect(float32Output.dtype == .float32 && arrayEqual(float32Output, float32Unfused).item(Bool.self))
+
+        // Where MLX multiplies on neural accelerators, the loader keeps
+        // only the norm and RoPE kernel (built from macOS 15): bit-identical
+        // to MLX's operations.
+        let normalizes = CohereTranscribe2FusedEncoderAttention.normalizesWithMLXRounding
+        #expect(attention.prepareFusedEncoderAttention(includesAttentionKernel: false) == normalizes)
+        #expect(attention.fusesEncoderNormsAndRoPE == normalizes && !attention.fusesEncoderAttention)
+        let normsOnly = attention.encoderSelfAttention(
+            queries: projections[0], keys: projections[1], values: projections[2]
+        )
+        #expect(arrayEqual(normsOnly, unfused).item(Bool.self))
+
+        // After a failed kernel check, MLX's operations again.
+        attention.removeFusedEncoderAttention()
+        #expect(!attention.usesFusedEncoderAttention)
+        let removed = attention.encoderSelfAttention(
+            queries: projections[0], keys: projections[1], values: projections[2]
+        )
+        #expect(arrayEqual(removed, unfused).item(Bool.self))
+
+        // Float32 weights keep MLX's operations.
+        let float32Attention = try encoderAttention(headCount: 8, headDimension: 160, dtype: .float32)
+        #expect(!float32Attention.prepareFusedEncoderAttention())
+    }
+
+    /// 8-bit checkpoints get their pointwise convolutions quantized like
+    /// their other matrices; checkpoints of other bit widths keep them.
+    @Test
+    func pointwiseConvolutionsAreQuantizedLikeTheCheckpoint() {
+        let quantization = CohereTranscribe2ModelConfig.Quantization(bits: 8, groupSize: 64)
+        let original = (MLXRandom.normal([16, 128], key: MLXRandom.key(5)) * 0.05).asType(.bfloat16)
+        let layer = "encoder.layers.3.conv."
+        let (packed, scales, biases) = quantized(original, groupSize: 64, bits: 8)
+        var weights: [String: MLXArray] = [
+            // The MLX `[out, 1, in]` and PyTorch `[out, in, 1]` layouts.
+            layer + "pointwise_conv1.weight": original.reshaped([16, 1, 128]),
+            layer + "pointwise_conv2.weight": original.expandedDimensions(axis: -1),
+            layer + "depthwise_conv.weight": MLXArray.zeros([16, 9, 1]),
+            // Already quantized, or not a pointwise convolution: left alone.
+            "encoder.layers.4.conv.pointwise_conv2.weight": packed,
+            "encoder.layers.4.conv.pointwise_conv2.scales": scales,
+            "encoder.layers.4.conv.pointwise_conv2.biases": biases!,
+            "decoder.layers.0.mlp.up_proj.weight": original
+        ]
+        let untouched = weights
+        var inWeightDType = weights
+
+        let paths = CohereTranscribe2ModelLoader.quantizePointwiseConvolutions(
+            &weights, quantization: quantization, dtype: .float16
+        )
+
+        #expect(paths == [layer + "pointwise_conv1", layer + "pointwise_conv2"])
+        // Both layouts are packed as the `[out, in]` matrix, from float32;
+        // scales and biases are rounded once, to the encoder's dtype.
+        let (expectedPacked, expectedScales, expectedBiases) = quantized(
+            original.asType(.float32), groupSize: quantization.groupSize, bits: quantization.bits
+        )
+        for path in paths {
+            #expect(arrayEqual(weights["\(path).weight"]!, expectedPacked).item(Bool.self), "\(path)")
+            #expect(weights["\(path).scales"]!.dtype == .float16 && weights["\(path).biases"]!.dtype == .float16)
+            #expect(arrayEqual(weights["\(path).scales"]!, expectedScales.asType(.float16)).item(Bool.self), "\(path)")
+            #expect(arrayEqual(weights["\(path).biases"]!, expectedBiases!.asType(.float16)).item(Bool.self), "\(path)")
+            // The codes restore the matrix to within one 8-bit step of each
+            // group's range (with the float32 scales and biases).
+            let restored = dequantized(
+                weights["\(path).weight"]!,
+                scales: expectedScales,
+                biases: expectedBiases,
+                groupSize: quantization.groupSize,
+                bits: quantization.bits
+            )
+            let groups = original.asType(.float32).reshaped([16, 2, 64])
+            let step = (groups.max(axis: -1) - groups.min(axis: -1)) / 255
+            let error = abs(restored.reshaped([16, 2, 64]) - groups).max(axis: -1)
+            #expect(all(error .<= step).item(Bool.self), "\(path)")
+        }
+        for key in untouched.keys where !paths.contains(where: key.hasPrefix) {
+            #expect(arrayEqual(weights[key]!, untouched[key]!).item(Bool.self), "\(key)")
+        }
+
+        // Without an encoder dtype (a GPU that flushes float16 subnormals),
+        // they keep the weights' own.
+        _ = CohereTranscribe2ModelLoader.quantizePointwiseConvolutions(
+            &inWeightDType, quantization: quantization, dtype: nil
+        )
+        for path in paths {
+            #expect(inWeightDType["\(path).scales"]!.dtype == .bfloat16, "\(path)")
+            #expect(inWeightDType["\(path).biases"]!.dtype == .bfloat16, "\(path)")
+        }
+
+        // Checkpoints of other bit widths keep them as they come.
+        for bits in [4, 6] {
+            var otherWidth = untouched
+            let otherPaths = CohereTranscribe2ModelLoader.quantizePointwiseConvolutions(
+                &otherWidth, quantization: .init(bits: bits, groupSize: 64), dtype: .float16
+            )
+            #expect(otherPaths.isEmpty, "\(bits) bits")
+            #expect(Set(otherWidth.keys) == Set(untouched.keys), "\(bits) bits")
+            for (key, value) in untouched {
+                #expect(otherWidth[key]!.dtype == value.dtype && arrayEqual(otherWidth[key]!, value).item(Bool.self), "\(key)")
+            }
+        }
+    }
+
+    @Test
+    func kvCacheAppendsPositionsAndResets() {
         let cache = CohereTranscribe2KVCache()
         let prompt = MLXArray.ones([1, 2, 6, 4])
         let (keys, values) = cache.update(keys: prompt, values: prompt * 2)
         #expect(keys.shape == [1, 2, 6, 4])
         #expect(values.sum().item(Float.self) == 96)
         #expect(cache.offset == 6)
-        #expect(cache.capacity == CohereTranscribe2KVCache.step)
 
-        for _ in 0 ..< CohereTranscribe2KVCache.step {
-            _ = cache.update(keys: MLXArray.ones([1, 2, 1, 4]), values: MLXArray.ones([1, 2, 1, 4]))
+        var appended = (keys, values)
+        for _ in 0 ..< 3 {
+            appended = cache.update(keys: MLXArray.ones([1, 2, 1, 4]) * 3, values: MLXArray.ones([1, 2, 1, 4]))
         }
-        #expect(cache.offset == 6 + CohereTranscribe2KVCache.step)
-        #expect(cache.capacity == 2 * CohereTranscribe2KVCache.step)
+        #expect(cache.offset == 9)
+        #expect(appended.0.shape == [1, 2, 9, 4])
+        #expect(appended.0.sum().item(Float.self) == 48 + 72)
+        #expect(appended.1.sum().item(Float.self) == 96 + 24)
 
         cache.reset()
         #expect(cache.offset == 0)
+        #expect(cache.keys == nil && cache.values == nil)
         let (restarted, _) = cache.update(keys: MLXArray.zeros([1, 2, 3, 4]), values: MLXArray.zeros([1, 2, 3, 4]))
         #expect(restarted.shape == [1, 2, 3, 4])
         #expect(restarted.sum().item(Float.self) == 0)
-        #expect(cache.capacity == 2 * CohereTranscribe2KVCache.step)
+    }
+
+    /// The encoder kernels mirror MLX's quantized matrix product (`qmm_t`) and
+    /// the ops after it, so each must match them bit for bit: every epilogue,
+    /// supported group size and dtype, with and without bias, for lengths
+    /// that leave the only row tile or the last one partly empty. MLX switches
+    /// to a matrix-vector kernel, which sums in another order, below 12 to 32
+    /// rows (by size and device), so references run on rows padded to 64.
+    /// Float32 inputs to half-precision projections (a float32 re-encode)
+    /// compute in float32, as MLX promotes them. Where MLX multiplies on the
+    /// GPU's neural accelerators (M5, from macOS 26.2), its references run
+    /// `qmm_t_nax` instead, which sums in another order (and in TF32 for
+    /// float32), so there the kernels only have to come close (see
+    /// ``expectMatchesMLX(_:_:ulps:_:)``); the loader keeps MLX's
+    /// projections on those GPUs. Elsewhere, a failure after an MLX update
+    /// means its kernels changed and these have to follow.
+    @Test
+    func encoderKernelsMatchQuantizedMatmulAndTheOpsAfterIt() {
+        typealias Kernels = CohereTranscribe2EncoderProjectionKernels
+        // Three column blocks per projection; the residual projection's
+        // inputs span three 128-input groups.
+        let inputSize = 256
+        let hiddenSize = 384
+        let outputSize = 96
+        var seed: UInt64 = 0
+        func noise(_ shape: [Int], _ dtype: DType) -> MLXArray {
+            seed += 1
+            return MLXRandom.normal(shape, key: MLXRandom.key(seed)).asType(dtype)
+        }
+        func linear(_ dtype: DType, groupSize: Int, bias: Bool, inputs: Int) -> QuantizedLinear {
+            QuantizedLinear(
+                weight: 0.05 * noise([outputSize, inputs], dtype), bias: bias ? 0.1 * noise([outputSize], dtype) : nil,
+                groupSize: groupSize, bits: 8
+            )
+        }
+        func projection(_ linear: QuantizedLinear) -> CohereTranscribe2EncoderProjection {
+            CohereTranscribe2EncoderProjection(
+                weight: Kernels.kernelLayout(linear.weight), bias: linear.bias, scales: linear.scales,
+                biases: linear.biases, groupSize: linear.groupSize, bits: linear.bits, mode: linear.mode
+            )
+        }
+        // `reference` on `x` padded to 64 rows, cut back to `x`'s rows.
+        func padded(_ x: MLXArray, _ reference: (MLXArray) -> MLXArray) -> MLXArray {
+            let rows = x.dim(1)
+            return reference(MLX.padded(x, widths: [0, IntOrPair((0, 64 - rows)), 0]))[0..., ..<rows]
+        }
+        func expectIdentical(_ actual: MLXArray, _ expected: MLXArray, _ label: String) {
+            #expect(actual.dtype == expected.dtype && actual.shape == expected.shape, "\(label)")
+            Self.expectMatchesMLX(actual, expected, ulps: 4, label)
+        }
+
+        // 8-bit only, whole 64-input blocks and 32-column threadgroups.
+        #expect(!Kernels.supports(QuantizedLinear(inputSize, outputSize, groupSize: 64, bits: 4)))
+        #expect(!Kernels.supports(QuantizedLinear(32, outputSize, groupSize: 32, bits: 8)))
+        #expect(!Kernels.supports(QuantizedLinear(inputSize, 40, groupSize: 64, bits: 8)))
+        #expect(Kernels.supports(linear(.float16, groupSize: 64, bias: true, inputs: inputSize)))
+
+        for dtype in [DType.float16, .bfloat16, .float32] {
+            for groupSize in [32, 64, 128] {
+                for bias in [false, true] {
+                    let gate = linear(dtype, groupSize: groupSize, bias: bias, inputs: inputSize)
+                    let up = linear(dtype, groupSize: groupSize, bias: bias, inputs: inputSize)
+                    let value = linear(dtype, groupSize: groupSize, bias: bias, inputs: inputSize)
+                    let down = linear(dtype, groupSize: groupSize, bias: bias, inputs: hiddenSize)
+                    for rows in [1, 5, 16, 37] {
+                        for inputDType in dtype == .float32 ? [dtype] : [dtype, .float32] {
+                            let x = noise([1, rows, inputSize], inputDType)
+                            let hidden = noise([1, rows, hiddenSize], inputDType)
+                            let residual = noise([1, rows, outputSize], inputDType)
+                            let label = "\(inputDType) input, \(dtype) weights, "
+                                + "group size \(groupSize), bias \(bias), \(rows) rows"
+
+                            let outputs = Kernels.project(x, [projection(gate), projection(up), projection(value)])
+                            for (output, reference) in zip(outputs, [gate, up, value]) {
+                                expectIdentical(output, padded(x, reference.callAsFunction), "\(label), projection")
+                            }
+                            expectIdentical(
+                                Kernels.gatedProjection(x, gate: projection(gate), up: projection(up)),
+                                padded(x) { silu(gate($0)) * up($0) },
+                                "\(label), gated"
+                            )
+                            expectIdentical(
+                                Kernels.residualProjection(hidden, projection(down), scale: 0.5, residual: residual),
+                                residual + 0.5 * padded(hidden, down.callAsFunction),
+                                "\(label), scaled residual"
+                            )
+                            expectIdentical(
+                                Kernels.residualProjection(hidden, projection(down), scale: nil, residual: residual),
+                                residual + padded(hidden, down.callAsFunction),
+                                "\(label), residual"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Through the loader's swap, a quantized encoder layer on the kernels
+    /// (every projection, the pointwise convolutions included) computes
+    /// exactly what the regular layer does, compiled or not, with MLX's
+    /// attention or the fused attention kernels, at lengths where MLX
+    /// multiplies with `qmm`. Float32 input, as when a clip is encoded again
+    /// in float32, gives the regular layer's float32 output too. (Where MLX
+    /// multiplies on neural accelerators, only close: see
+    /// ``expectMatchesMLX(_:_:ulps:_:)``.) Swapped back to MLX's quantized
+    /// projections, as after a failed kernel check, the layer is the regular
+    /// one again.
+    @Test
+    func encoderKernelsLeaveTheEncoderLayerBitIdentical() throws {
+        let json = Self.standardConfigJSON
+            .replacingOccurrences(of: "\"num_hidden_layers\": 48", with: "\"num_hidden_layers\": 1")
+            .replacingOccurrences(of: "\"num_hidden_layers\": 8", with: "\"num_hidden_layers\": 1")
+        let config = try JSONDecoder().decode(CohereTranscribe2ModelConfig.self, from: Data(json.utf8))
+        let quantization = try #require(config.quantization)
+        // The loaded checkpoint's quantized encoder matrices: the feed-forward,
+        // attention and (quantized at load) pointwise convolution projections.
+        func quantizeEncoderProjections(_ model: Module) {
+            quantize(model: model, filter: { path, module -> (groupSize: Int, bits: Int, mode: QuantizationMode)? in
+                guard path.hasPrefix("encoder.layers."), module is Linear else { return nil }
+                return (quantization.groupSize, quantization.bits, .affine)
+            })
+        }
+
+        for dtype in [DType.float16, .bfloat16] {
+            let regular = CohereTranscribe2ConditionalGenerationModel(config: config)
+            let shapes = regular.parameters().flattened().filter { $0.0.hasPrefix("encoder.") }
+            var parameters: [String: MLXArray] = [:]
+            for (index, (path, value)) in shapes.enumerated() {
+                let noise = MLXRandom.normal(value.shape, key: MLXRandom.key(UInt64(index)))
+                parameters[path] = (path.hasSuffix("norm.weight") ? 1 + 0.2 * noise : 0.05 * noise).asType(dtype)
+            }
+            try regular.update(parameters: ModuleParameters.unflattened(parameters), verify: [.shapeMismatch])
+            quantizeEncoderProjections(regular)
+            // As the loader does: compiled graphs capture the weights as constants.
+            eval(regular)
+
+            var weights = Dictionary(uniqueKeysWithValues: regular.parameters().flattened())
+            let kernel = CohereTranscribe2ConditionalGenerationModel(config: config)
+            quantizeEncoderProjections(kernel)
+            CohereTranscribe2ModelLoader.useEncoderKernels(in: kernel, weights: &weights)
+            try kernel.update(
+                parameters: ModuleParameters.unflattened(weights), verify: [.allModelKeysSet, .shapeMismatch]
+            )
+            eval(kernel)
+            let swapped = kernel.leafModules().flattened().filter { $0.1 is CohereTranscribe2EncoderProjection }
+            #expect(swapped.count == 12, "\(dtype)")
+            #expect(kernel.encoder.layers[0].conv.projections.allSatisfy { $0 is CohereTranscribe2EncoderProjection })
+            #expect(regular.encoder.layers[0].compilesSegments && !kernel.encoder.layers[0].compilesSegments)
+
+            for fusedAttention in [false, true] {
+                if fusedAttention {
+                    #expect(regular.encoder.layers[0].self_attn.prepareFusedEncoderAttention())
+                    #expect(kernel.encoder.layers[0].self_attn.prepareFusedEncoderAttention())
+                }
+                for length in [37, 53] {
+                    let x = MLXRandom.normal([1, length, config.encoder.hiddenSize], key: MLXRandom.key(99))
+                        .asType(dtype)
+                    let expected = regular.encoder.layers[0](x, compiled: false)
+                    let compiled = regular.encoder.layers[0](x, compiled: true)
+                    let actual = kernel.encoder.layers[0](x)
+                    let label = "\(dtype), \(length) steps, fused attention \(fusedAttention)"
+                    #expect(arrayEqual(compiled, expected).item(Bool.self), "\(label), compiled")
+                    #expect(actual.dtype == dtype && actual.shape == expected.shape)
+                    Self.expectMatchesMLX(actual, expected, ulps: 8, label)
+                }
+            }
+
+            let x = MLXRandom.normal([1, 37, config.encoder.hiddenSize], key: MLXRandom.key(99))
+            let expected = regular.encoder.layers[0](x, compiled: false)
+            let actual = kernel.encoder.layers[0](x)
+            #expect(actual.dtype == .float32 && expected.dtype == .float32)
+            Self.expectMatchesMLX(actual, expected, ulps: 8, "\(dtype) weights, float32 input")
+
+            // The loader's fallback restores MLX's quantized projections with
+            // the checkpoint's weights, and the compiled segments with them.
+            CohereTranscribe2ModelLoader.useMLXProjections(in: kernel)
+            let restored = kernel.leafModules().flattened()
+            #expect(!restored.contains { $0.1 is CohereTranscribe2EncoderProjection }, "\(dtype)")
+            #expect(kernel.encoder.layers[0].compilesSegments)
+            let regularWeights = Dictionary(uniqueKeysWithValues: regular.parameters().flattened())
+            for (path, value) in kernel.parameters().flattened() where path.hasPrefix("encoder.") {
+                let original = try #require(regularWeights[path], "\(path)")
+                #expect(value.dtype == original.dtype && arrayEqual(value, original).item(Bool.self), "\(path)")
+            }
+            let input = MLXRandom.normal([1, 21, config.encoder.hiddenSize], key: MLXRandom.key(98)).asType(dtype)
+            #expect(arrayEqual(kernel.encoder.layers[0](input), regular.encoder.layers[0](input)).item(Bool.self))
+        }
+    }
+
+    /// Exact equality with MLX's result, except where MLX multiplies on the
+    /// GPU's neural accelerators (``CohereTranscribe2ModelLoader/gpuHasNeuralAccelerators``):
+    /// its kernels there sum in another order (and in TF32 for float32), so
+    /// results may differ by a few rounding steps. There, the largest error
+    /// must stay within `ulps` rounding steps of the largest expected
+    /// magnitude.
+    private static func expectMatchesMLX(_ actual: MLXArray, _ expected: MLXArray, ulps: Float, _ label: String) {
+        let error = abs(actual.asType(.float32) - expected.asType(.float32)).max().item(Float.self)
+        guard CohereTranscribe2ModelLoader.gpuHasNeuralAccelerators else {
+            #expect(error == 0, "\(label): max error \(error)")
+            return
+        }
+        // Relative rounding step: float16 and TF32 keep 10 fraction bits, bfloat16 7.
+        let step: Float = expected.dtype == .bfloat16 ? 0x1p-7 : 0x1p-10
+        let bound = ulps * step * abs(expected.asType(.float32)).max().item(Float.self)
+        #expect(error <= bound, "\(label): max error \(error), allowed \(bound) on neural accelerators")
+    }
+
+    /// The fused single-token kernels mirror MLX's own, so they must match the
+    /// regular layer bit for bit. A failure after an MLX update means MLX's
+    /// kernels changed and the fused ones have to follow.
+    @Test
+    func fusedDecoderStepIsBitIdenticalToTheRegularLayer() throws {
+        let config = try JSONDecoder().decode(CohereTranscribe2ModelConfig.self, from: Data(Self.standardConfigJSON.utf8))
+        let decoder = config.decoder
+        let checkpointQuantization = try #require(config.quantization)
+        // Random weights in `dtype`, quantized to `bits` at the checkpoint's
+        // group size (`nil` leaves them unquantized).
+        func makeLayer(_ dtype: DType, bits: Int?) throws -> CohereTranscribe2DecoderLayer {
+            let layer = CohereTranscribe2DecoderLayer(config: decoder)
+            let shapes = layer.parameters().flattened().sorted { $0.0 < $1.0 }
+            var parameters: [String: MLXArray] = [:]
+            for (index, (path, value)) in shapes.enumerated() {
+                let noise = MLXRandom.normal(value.shape, key: MLXRandom.key(UInt64(index)))
+                parameters[path] = (path.hasSuffix("norm.weight") ? 1 + 0.2 * noise : 0.05 * noise).asType(dtype)
+            }
+            try layer.update(
+                parameters: ModuleParameters.unflattened(parameters), verify: [.allModelKeysSet, .shapeMismatch]
+            )
+            if let bits {
+                quantize(
+                    model: layer, groupSize: checkpointQuantization.groupSize, bits: bits,
+                    filter: { _, module in module is Linear }
+                )
+            }
+            return layer
+        }
+
+        // Unquantized checkpoints and float32 activations keep the regular path.
+        let unquantized = try makeLayer(.bfloat16, bits: nil)
+        #expect(!unquantized.prepareFusedStep())
+        let singlePrecision = try makeLayer(.float32, bits: checkpointQuantization.bits)
+        #expect(!singlePrecision.prepareFusedStep())
+
+        let crossShape = [1, decoder.headCount, 37, decoder.headDimension]
+        // The checkpoint's precision, and 4 bits as in 4-bit checkpoints.
+        let cases: [(DType, Int)] = [
+            (.bfloat16, checkpointQuantization.bits), (.float16, checkpointQuantization.bits), (.bfloat16, 4), (.float16, 4)
+        ]
+        for (dtype, bits) in cases {
+            let layer = try makeLayer(dtype, bits: bits)
+            let fusedStep = try #require(CohereTranscribe2FusedDecoderStep.make(layer: layer, ropeBase: decoder.ropeTheta))
+
+            let crossKeys = MLXRandom.normal(crossShape, key: MLXRandom.key(100)).asType(dtype)
+            let crossValues = MLXRandom.normal(crossShape, key: MLXRandom.key(101)).asType(dtype)
+            let prompt = MLXRandom.normal([1, 4, decoder.hiddenSize], key: MLXRandom.key(102)).asType(dtype)
+            let tokens = (0 ..< 6).map {
+                MLXRandom.normal([1, 1, decoder.hiddenSize], key: MLXRandom.key(UInt64(103 + $0))).asType(dtype)
+            }
+            #expect(!fusedStep.supports(prompt))
+            #expect(tokens.allSatisfy(fusedStep.supports))
+
+            // Prefills the prompt on the regular path, then runs `step` on each
+            // token; returns every output and the final cache.
+            func decode(_ step: (MLXArray, CohereTranscribe2KVCache) -> MLXArray) -> [MLXArray] {
+                let cache = CohereTranscribe2KVCache()
+                let prefilled = layer(prompt, crossAttentionKeys: crossKeys, crossAttentionValues: crossValues, cache: cache)
+                return [prefilled] + tokens.map { step($0, cache) } + [cache.keys, cache.values].compactMap { $0 }
+            }
+            let regular = decode { layer($0, crossAttentionKeys: crossKeys, crossAttentionValues: crossValues, cache: $1) }
+            let fused = decode { fusedStep($0, crossAttentionKeys: crossKeys, crossAttentionValues: crossValues, cache: $1) }
+            for (index, (expected, actual)) in zip(regular, fused).enumerated() {
+                #expect(actual.dtype == dtype && actual.shape == expected.shape)
+                #expect(arrayEqual(actual, expected).item(Bool.self), "\(bits)-bit \(dtype), output \(index)")
+            }
+            #expect(layer.prepareFusedStep())
+        }
+    }
+
+    /// The fused decoder kernels divide by the hidden and head sizes as
+    /// compile-time constants, which round like MLX's run-time divisions
+    /// only for powers of two. Other sizes keep the regular path even where
+    /// every projection suits the kernels.
+    @Test
+    func fusedDecoderStepNeedsPowerOfTwoSizes() throws {
+        for (hiddenSize, headCount, headDimension, fuses) in [
+            (1024, 8, 128, true), (512, 8, 64, true), (1024, 16, 96, false), (1536, 12, 128, false)
+        ] {
+            let json = """
+            {"vocab_size": 64, "hidden_size": \(hiddenSize), "num_hidden_layers": 1,
+             "num_attention_heads": \(headCount), "num_key_value_heads": \(headCount / 4), "head_dim": \(headDimension),
+             "intermediate_size": 2048, "rms_norm_eps": 1e-6, "encoder_hidden_size": 64}
+            """
+            let config = try JSONDecoder().decode(CohereTranscribe2ModelConfig.DecoderConfig.self, from: Data(json.utf8))
+            let layer = CohereTranscribe2DecoderLayer(config: config)
+            let parameters = Dictionary(uniqueKeysWithValues: layer.parameters().flattened().map { path, value in
+                (path, (path.hasSuffix("norm.weight") ? 1 + 0 * value : 0.05 * value).asType(.bfloat16))
+            })
+            try layer.update(parameters: ModuleParameters.unflattened(parameters), verify: [.allModelKeysSet])
+            quantize(model: layer, groupSize: 64, bits: 8, filter: { _, module in module is Linear })
+            let label = "hidden \(hiddenSize), \(headCount) heads of \(headDimension)"
+            let projections: [Linear] = [
+                layer.self_attn.q_proj, layer.self_attn.k_proj, layer.self_attn.v_proj, layer.self_attn.o_proj,
+                layer.encoder_attn.q_proj, layer.encoder_attn.o_proj,
+                layer.mlp.gate_proj, layer.mlp.up_proj, layer.mlp.down_proj
+            ]
+            #expect(projections.allSatisfy { CohereTranscribe2PackedProjection($0) != nil }, "\(label)")
+            #expect(layer.prepareFusedStep() == fuses, "\(label)")
+        }
     }
 
     // MARK: Token budget
@@ -559,6 +1416,62 @@ struct CohereTranscribe2FoundationTests {
             energyWindowSampleCount: audio.energyWindowSampleCount,
             energy: energy
         )
+    }
+
+    /// The 2B config shrunk to 64-wide layers, still 8-bit quantized.
+    private static func tinyConfig() throws -> CohereTranscribe2ModelConfig {
+        var json = standardConfigJSON
+        for (original, replacement) in [
+            ("\"hidden_size\": 1280", "\"hidden_size\": 64"),
+            ("\"hidden_size\": 1024", "\"hidden_size\": 64"),
+            ("\"encoder_hidden_size\": 1280", "\"encoder_hidden_size\": 64"),
+            ("\"num_hidden_layers\": 48", "\"num_hidden_layers\": 2"),
+            ("\"num_hidden_layers\": 8", "\"num_hidden_layers\": 1"),
+            ("\"num_attention_heads\": 8", "\"num_attention_heads\": 2"),
+            ("\"num_key_value_heads\": 4", "\"num_key_value_heads\": 1"),
+            ("\"head_dim\": 128", "\"head_dim\": 32"),
+            ("\"intermediate_size\": 3840", "\"intermediate_size\": 128"),
+            ("\"intermediate_size\": 3072", "\"intermediate_size\": 128"),
+            ("\"subsampling_conv_channels\": 256", "\"subsampling_conv_channels\": 4"),
+            ("\"vocab_size\": 16384", "\"vocab_size\": 64")
+        ] {
+            json = json.replacingOccurrences(of: original, with: replacement)
+        }
+        return try JSONDecoder().decode(CohereTranscribe2ModelConfig.self, from: Data(json.utf8))
+    }
+
+    /// A random checkpoint laid out like the MLX 8-bit conversion: bfloat16
+    /// tensors, 8-bit matrices except the pointwise convolutions (in MLX's
+    /// `[out, 1, in]` convolution layout), and BatchNorm statistics for
+    /// every convolution module.
+    private static func writeTinyCheckpoint(config: CohereTranscribe2ModelConfig, to directory: URL) throws {
+        let model = CohereTranscribe2ConditionalGenerationModel(config: config)
+        var tensors: [String: MLXArray] = [:]
+        for (key, value) in model.parameters().flattened() {
+            if key.hasSuffix(".weight"), value.ndim == 2, !key.contains(".conv.") {
+                let path = "model." + key.dropLast(".weight".count)
+                let (packed, scales, biases) = quantized(value, groupSize: 64, bits: 8)
+                tensors[path + ".weight"] = packed
+                tensors[path + ".scales"] = scales.asType(.bfloat16)
+                tensors[path + ".biases"] = biases?.asType(.bfloat16)
+            } else if key.contains(".conv.pointwise_conv"), key.hasSuffix(".weight") {
+                tensors["model." + key] = value.expandedDimensions(axis: 1).asType(.bfloat16)
+            } else {
+                tensors["model." + key] = value.asType(.bfloat16)
+            }
+        }
+        let channels = config.encoder.hiddenSize
+        for layer in 0 ..< config.encoder.layerCount {
+            let norm = "model.encoder.layers.\(layer).conv.norm."
+            let keys = (0 ..< 4).map { MLXRandom.key(UInt64(4 * layer + $0)) }
+            tensors[norm + "weight"] = MLXRandom.uniform(low: Float(0.5), high: Float(1.5), [channels], key: keys[0])
+                .asType(.bfloat16)
+            tensors[norm + "bias"] = (MLXRandom.normal([channels], key: keys[1]) * 0.1).asType(.bfloat16)
+            tensors[norm + "running_mean"] = (MLXRandom.normal([channels], key: keys[2]) * 0.1).asType(.bfloat16)
+            tensors[norm + "running_var"] = MLXRandom.uniform(low: Float(0.5), high: Float(2), [channels], key: keys[3])
+                .asType(.bfloat16)
+        }
+        try MLX.save(arrays: tensors, url: directory.appendingPathComponent("model.safetensors"))
     }
 
     /// A tokenizer with the real ids of the prompt tokens.

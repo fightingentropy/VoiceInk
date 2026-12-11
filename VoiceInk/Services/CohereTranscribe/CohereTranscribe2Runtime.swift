@@ -49,6 +49,37 @@ final class CohereTranscribe2PreparedState: @unchecked Sendable {
         self.model = model
         self.selfAttentionCaches = model.makeSelfAttentionCaches()
     }
+
+    /// Encodes one clip, in `encoderDType` if given (else in the dtype the
+    /// encoder's weights are stored in), and resets the self-attention
+    /// caches, so the clip never sees positions left from an earlier one.
+    /// Returns the clip's greedy decoder.
+    func startDecoding(
+        _ features: CohereTranscribe2FeatureExtractor.Features,
+        encoderDType: DType?
+    ) -> CohereTranscribe2ClipDecoder {
+        let model = model
+        let state = model.prepareDecoderState(
+            features: features.values,
+            validFrameCount: features.validFrameCount,
+            selfAttentionCaches: selfAttentionCaches,
+            encoderDType: encoderDType
+        )
+        return CohereTranscribe2ClipDecoder(encoderOutputIsFinite: state.encoderOutputIsFinite) { inputIDs in
+            let logits = model.decode(inputIDs, state: state)
+            return logits[0, logits.dim(1) - 1].argMax(axis: -1)
+        }
+    }
+}
+
+/// One encoded clip's greedy decoder.
+struct CohereTranscribe2ClipDecoder {
+    /// A boolean scalar, true when every value of the clip's encoder output
+    /// is finite. Lazy, like the tokens.
+    let encoderOutputIsFinite: MLXArray
+    /// The argmax token after input token IDs `[1, length]` that follow the
+    /// positions decoded so far, as a lazy array.
+    let nextToken: (MLXArray) -> MLXArray
 }
 
 /// Native MLX runtime for Cohere Transcribe 2 (standard and Nano).
@@ -58,10 +89,34 @@ final class CohereTranscribe2PreparedState: @unchecked Sendable {
 actor CohereTranscribe2Runtime {
     static let shared = CohereTranscribe2Runtime()
 
-    private let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "CohereTranscribe2Runtime")
+    private static let logger = Logger(subsystem: "com.fightingentropy.voiceink", category: "CohereTranscribe2Runtime")
     // One transcription's working set is well under 1 GB for both sizes;
     // cached buffers above this are returned to the system.
     private static let mlxCacheLimit = 1024 * 1024 * 1024
+
+    /// The encoder kernels models load with: nil (the app) for this Mac's,
+    /// ``CohereTranscribe2KernelPolicy/detected``; another Mac's in tests and
+    /// the profiler.
+    private let kernelPolicy: CohereTranscribe2KernelPolicy?
+
+    init(kernelPolicy: CohereTranscribe2KernelPolicy? = nil) {
+        self.kernelPolicy = kernelPolicy
+        _ = Self.commandBufferInputLimit
+    }
+
+    /// MLX queues work ahead of the GPU until more than ten command buffers
+    /// are in flight, and each buffer keeps the arrays it reads alive until it
+    /// completes. With its default of 40-50 MB of inputs (weights included)
+    /// per buffer on Macs, about one encoder layer fits in a buffer, so a long
+    /// clip keeps some ten layers of activations alive at once. 20 MB lowers
+    /// the transient peak by about 250 MB on LibriSpeech and 320 MB on 35 s
+    /// chunks (M4 Pro), with no measurable change in speed. MLX reads the
+    /// limit only from the environment, once, when it first uses the GPU, so
+    /// it is set as the runtime, the app's only MLX user, is created. An
+    /// explicit setting wins.
+    private static let commandBufferInputLimit: Void = {
+        setenv("MLX_MAX_MB_PER_BUFFER", "20", 0)
+    }()
 
     // Duration-based decoder budget for one clip. Dense speech can exceed the
     // estimate, in which case decoding continues up to the decoder limit.
@@ -138,7 +193,7 @@ actor CohereTranscribe2Runtime {
         guard residentModels[modelReference] == nil else { return }
         let preparedState = try await preparedState(for: modelReference)
         let silence = [Float](repeating: 0, count: bootstrap.audioConfiguration.sampleRate)
-        _ = try transcribeClip(
+        _ = try Self.transcribeClip(
             silence,
             bootstrap: bootstrap,
             preparedState: preparedState,
@@ -170,7 +225,7 @@ actor CohereTranscribe2Runtime {
         )
         if resolvedLanguage == CohereTranscribe2PromptBuilder.automaticLanguage,
            language.lowercased() != CohereTranscribe2PromptBuilder.automaticLanguage {
-            logger.notice("Cohere Transcribe 2 does not support language \(language, privacy: .public); detecting the language instead")
+            Self.logger.notice("Cohere Transcribe 2 does not support language \(language, privacy: .public); detecting the language instead")
         }
         let promptTokenIDs = try bootstrap.promptTokenIDs(language: resolvedLanguage, transcriptMode: transcriptMode)
 
@@ -182,8 +237,8 @@ actor CohereTranscribe2Runtime {
             energyWindowSampleCount: audioConfiguration.energyWindowSampleCount,
             energy: { range in Self.meanSquare(audioSamples[range]) }
         )
-        let results = try ranges.map { range in
-            try transcribeClip(
+        let results = ranges.map { range in
+            Self.transcribeClip(
                 Array(audioSamples[range]),
                 bootstrap: bootstrap,
                 preparedState: preparedState,
@@ -201,46 +256,77 @@ actor CohereTranscribe2Runtime {
         )
     }
 
-    /// Greedy decoding of one clip of at most `maxClipDuration` seconds.
-    ///
-    /// Without a fixed budget the clip starts with a duration-based estimate
-    /// (``recommendedMaxNewTokens``). If it runs out, decoding continues up to
-    /// the full decoder length rather than dropping the tail. A fixed budget
-    /// (used by warmup) is never extended.
-    private func transcribeClip(
+    /// Greedy decoding of one clip of at most `maxClipDuration` seconds with
+    /// `preparedState`'s model. Warmup, single clips and every chunk of long
+    /// audio go through here, so each starts from reset decoder caches.
+    static func transcribeClip(
         _ samples: [Float],
         bootstrap: CohereTranscribe2Bootstrap,
         preparedState: CohereTranscribe2PreparedState,
         promptTokenIDs: [Int],
         fixedMaxNewTokens: Int?
-    ) throws -> CohereTranscribe2GenerationResult {
+    ) -> CohereTranscribe2GenerationResult {
+        decodeClip(
+            sampleCount: samples.count,
+            bootstrap: bootstrap,
+            promptTokenIDs: promptTokenIDs,
+            fixedMaxNewTokens: fixedMaxNewTokens
+        ) { encoderDType in
+            preparedState.startDecoding(bootstrap.featureExtractor.extract(from: samples), encoderDType: encoderDType)
+        }
+    }
+
+    /// Greedy decoding of one clip of `sampleCount` samples.
+    ///
+    /// Without a fixed budget the clip starts with a duration-based estimate
+    /// (``recommendedMaxNewTokens``). If it runs out, decoding continues up to
+    /// the full decoder length rather than dropping the tail. A fixed budget
+    /// (used by warmup) is never extended.
+    ///
+    /// `startDecoding` encodes the clip in the given dtype (nil: the encoder's
+    /// own) and returns its decoder (see
+    /// ``CohereTranscribe2PreparedState/startDecoding(_:encoderDType:)``); it
+    /// is not called for clips too short to encode. If the encoder output is
+    /// not finite, the clip is encoded once more, in float32, before any token
+    /// is checked; that encoding is decoded whatever its output.
+    static func decodeClip(
+        sampleCount: Int,
+        bootstrap: CohereTranscribe2Bootstrap,
+        promptTokenIDs: [Int],
+        fixedMaxNewTokens: Int?,
+        startDecoding: (_ encoderDType: DType?) -> CohereTranscribe2ClipDecoder
+    ) -> CohereTranscribe2GenerationResult {
         // Less than one hop of audio has no frames to encode.
-        guard bootstrap.featureExtractor.validFrameCount(sampleCount: samples.count) > 0 else {
+        guard bootstrap.featureExtractor.validFrameCount(sampleCount: sampleCount) > 0 else {
             return CohereTranscribe2GenerationResult(text: "", generatedTokenIDs: [], stopReason: .noSpeech)
         }
-        let features = bootstrap.featureExtractor.extract(from: samples)
 
         let availableNewTokens = max(1, bootstrap.maxDecoderLength - promptTokenIDs.count)
-        let estimatedNewTokens = Self.recommendedMaxNewTokens(
-            audioSampleCount: samples.count,
+        let estimatedNewTokens = recommendedMaxNewTokens(
+            audioSampleCount: sampleCount,
             sampleRate: bootstrap.audioConfiguration.sampleRate,
             promptTokenCount: promptTokenIDs.count,
             maxSequenceLength: bootstrap.maxDecoderLength
         )
         var budget = min(fixedMaxNewTokens ?? estimatedNewTokens, availableNewTokens)
 
-        let model = preparedState.model
-        let state = model.prepareDecoderState(
-            features: features.values,
-            validFrameCount: features.validFrameCount,
-            selfAttentionCaches: preparedState.selfAttentionCaches
-        )
-
-        // Each step evaluates the logits and their argmax in one graph, so
-        // reading the next token adds no second GPU round trip.
+        // Encodes the clip and queues the prompt step, which yields the first
+        // token, together with the encoder output check.
         let promptIDs = MLXArray(promptTokenIDs.map(Int32.init), [1, promptTokenIDs.count])
-        var nextToken = Self.greedyNextToken(from: model.decode(promptIDs, state: state))
-        eval(nextToken, state.arraysForEval())
+        func prefill(encoderDType: DType?) -> (CohereTranscribe2ClipDecoder, MLXArray) {
+            let decoder = startDecoding(encoderDType)
+            let firstToken = decoder.nextToken(promptIDs)
+            asyncEval([firstToken, decoder.encoderOutputIsFinite])
+            return (decoder, firstToken)
+        }
+
+        // Decoding is pipelined: step n + 1 is queued on the GPU, fed with
+        // step n's argmax as a lazy array, before the CPU reads token n and
+        // checks it for a stop. Stopping therefore discards one queued step,
+        // which has already added one position to the self-attention caches;
+        // the next clip resets them before it decodes.
+        var (decoder, nextToken) = prefill(encoderDType: nil)
+        var checksEncoderOutput = true
 
         let endOfTextTokenID = Int32(bootstrap.endOfTextTokenID)
         let noSpeechTokenID = bootstrap.noSpeechTokenID.map(Int32.init)
@@ -249,7 +335,21 @@ actor CohereTranscribe2Runtime {
         var stopReason: CohereTranscribe2StopReason = .maxNewTokens
 
         while true {
+            let followingToken = decoder.nextToken(nextToken.reshaped([1, 1]))
+            asyncEval(followingToken)
+
             let tokenID = nextToken.item(Int32.self)
+            // An encoder overflow (float16 tops out at 65,504) leaves
+            // non-finite values in its output. The flag was evaluated with the
+            // first token, so reading it adds no wait.
+            if checksEncoderOutput {
+                checksEncoderOutput = false
+                if !decoder.encoderOutputIsFinite.item(Bool.self) {
+                    logger.warning("Cohere Transcribe 2 encoder output was not finite; encoding the clip again in float32")
+                    (decoder, nextToken) = prefill(encoderDType: .float32)
+                    continue
+                }
+            }
             if tokenID == endOfTextTokenID {
                 stopReason = .endOfText
                 break
@@ -267,9 +367,7 @@ actor CohereTranscribe2Runtime {
                 logger.notice("Cohere Transcribe 2 clip reached its estimated token budget; continuing up to the decoder limit")
                 budget = availableNewTokens
             }
-
-            nextToken = Self.greedyNextToken(from: model.decode(MLXArray([tokenID], [1, 1]), state: state))
-            eval(nextToken, state.arraysForEval())
+            nextToken = followingToken
         }
 
         let tokenIDs = generatedTokenIDs.map(Int.init)
@@ -278,10 +376,6 @@ actor CohereTranscribe2Runtime {
             generatedTokenIDs: tokenIDs,
             stopReason: stopReason
         )
-    }
-
-    private static func greedyNextToken(from logits: MLXArray) -> MLXArray {
-        logits[0, logits.dim(1) - 1].argMax(axis: -1)
     }
 
     private static func merge(
@@ -427,7 +521,8 @@ actor CohereTranscribe2Runtime {
         Memory.cacheLimit = Self.mlxCacheLimit
         let model = try CohereTranscribe2ModelLoader.loadModel(
             config: bootstrap.config,
-            from: bootstrap.modelDirectory
+            from: bootstrap.modelDirectory,
+            kernelPolicy: kernelPolicy ?? .detected
         )
         let preparedState = CohereTranscribe2PreparedState(model: model)
         residentModels.insert(preparedState, for: modelReference)
