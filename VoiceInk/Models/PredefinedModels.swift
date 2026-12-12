@@ -142,7 +142,7 @@ import Foundation
        // Coding-harness models: reuse the sign-in of Claude Code or Codex.
        CloudModel(
            name: "claude-code-voice",
-           displayName: "Claude Code Voice",
+           displayName: "Claude",
            description: "The speech-to-text behind Claude Code's /voice, streamed live with your Claude Code sign-in. No API key needed.",
            provider: .claudeCode,
            speed: 0.98,
@@ -152,7 +152,7 @@ import Foundation
        ),
        CloudModel(
            name: "codex-dictation",
-           displayName: "Codex Dictation",
+           displayName: "Codex",
            description: "The ChatGPT dictation the Codex app uses, with your Codex sign-in. Text arrives when you stop. No API key needed.",
            provider: .codex,
            speed: 0.95,
