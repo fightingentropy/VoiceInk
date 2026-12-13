@@ -1,80 +1,53 @@
 # VoiceInk
 
-<div align="center">
-  <img src="VoiceInk/Assets.xcassets/AppIcon.appiconset/256-mac.png" width="144" height="144" alt="VoiceInk icon" />
-  <p><strong>Private, ephemeral voice-to-text for macOS.</strong></p>
+This is my fork of [VoiceInk](https://github.com/Beingpax/VoiceInk), a
+dictation app for Mac. I wanted to shorten the pause between finishing a
+sentence and seeing it appear at the cursor. Most of my work has been on
+getting local transcription to run faster on Apple Silicon.
 
-  [![License](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-  ![Platform](https://img.shields.io/badge/macOS-14.4%2B-black)
-</div>
+## Benchmarks
 
-VoiceInk is a native menu-bar dictation app. Hold or tap a global shortcut, speak, and the result is pasted at the cursor.
+I ran each build three times on an M4 Pro with the model already loaded.
+Each pass covered 350 clips of read and conversational speech and eight
+non-speech checks. The table shows the average time per pass.
 
-There is one mode: ephemeral dictation. VoiceInk does not keep a transcript history, persist completed transcriptions, or retain temporary recordings after processing. Dictionary entries and app settings remain available between launches. The selected transcription model is preserved until you change it.
+| Cohere Transcribe 2 | Build 240 | Build 242 | Time saved |
+| --- | ---: | ---: | ---: |
+| 2B (default) | 56.034 s | 38.906 s | 30.6% |
+| Nano | 22.244 s | 13.156 s | 40.9% |
 
-## Features
+On the default model, the median time per clip fell from 141 ms to 96 ms.
+Both builds produced the same text on 355 of the 358 cases for each model.
+The timings exclude loading the audio, starting the GPU and pasting the
+text. The optimised version takes longer to start from cold.
 
-- Local transcription with Cohere Transcribe 2 (default, 2.6 GB) or Cohere Transcribe 2 Nano (faster, 0.6 GB) on MLX, in 14 languages
-- Optional cloud transcription with OpenAI Live and xAI when an API key is configured
-- Push-to-talk and hands-free global shortcuts
-- Automatic formatting, spoken punctuation, and dictionary replacements
-- Audio-input and permission controls
-- Opaque monochrome macOS interface
-- No account, paywall, telemetry, transcript history, metrics dashboard, or in-app updater
+The [decoder](VoiceInk/Services/CohereTranscribe/CohereTranscribe2Runtime.swift)
+queues the next token on the GPU while the CPU checks the current one.
+I also combined several operations into [Metal kernels](VoiceInk/Services/CohereTranscribe/)
+adapted from [nanoattention](https://github.com/justrach/nanoattention).
+If a kernel fails its numerical checks, VoiceInk falls back to MLX.
 
-Local models keep audio on the Mac. Selecting a cloud model sends audio to that configured provider.
+See the [benchmark notes](scripts/model-benchmark.md) for the audio sources
+and how I score transcription errors.
 
-## Requirements
+## Use it
 
-- macOS 14.4 or later
-- Xcode 16 or later to build from source
-- Microphone permission
-- Accessibility permission to paste text into other apps
-- Apple Silicon for MLX-backed local models
+Choose a microphone and a keyboard shortcut, then download a local model.
+Hold the shortcut while you speak and release it to paste the text into
+the active app. You can also set a shortcut for hands-free dictation.
 
-## Install
+Local models process audio on your Mac. Cloud models send it to the provider
+you select. This fork discards temporary recordings after processing and
+keeps no transcript history. It remembers your settings and dictionary.
 
-Download the current signed and notarized archive from
-[GitHub Releases](https://github.com/fightingentropy/VoiceInk/releases/latest), unzip it, and move `VoiceInk.app` to `/Applications`.
+## Build from source
 
-On first launch, grant the requested permissions, select a model, and choose a recording shortcut.
+Use an Apple Silicon Mac with macOS 14.4 or later and Xcode 16 or later.
+Open `VoiceInk.xcodeproj` in Xcode, choose the **VoiceInk** scheme and
+press **⌘R**. For a Debug build from the terminal, use `make build`.
 
-## Build
+Grant microphone access to record and Accessibility access to paste.
+Run `make check` for the test suite. The [build guide](BUILDING.md) covers
+signing, installing in Applications and preparing a release.
 
-```bash
-git clone https://github.com/fightingentropy/VoiceInk.git
-cd VoiceInk
-make build
-```
-
-Useful targets:
-
-| Command | Purpose |
-| --- | --- |
-| `make build` | Resolve packages and build Debug |
-| `make local` | Increment the version, build Release, install, and launch |
-| `make dist` | Build with Developer ID, notarize, staple, and create a release zip |
-| `make bump-version` | Increment marketing and build versions |
-| `make clean` | Remove local build artifacts |
-
-`make local` requires the Apple Development identity configured in the
-`Makefile`. `make dist` additionally requires the configured Developer ID
-identity and `VoiceInkNotary` keychain profile.
-
-## Privacy model
-
-The live recording pipeline:
-
-```text
-shortcut → temporary audio → transcription → formatting → paste → discard audio
-```
-
-- Transcript text is passed directly to the paste operation and is not inserted into SwiftData.
-- Transcription objects used by imported-audio results are backed only by an in-memory store.
-- Temporary audio generated by live or imported transcription is deleted when processing ends, including failure and cancellation paths.
-- Logs report status and character counts, not transcript contents.
-- Older transcript stores created by previous releases are not opened by the current app.
-
-## License
-
-VoiceInk is distributed under the [GNU GPL v3](LICENSE).
+[GPLv3](LICENSE) · [Third-party notices](VoiceInk/Resources/ThirdPartyNotices.txt)
